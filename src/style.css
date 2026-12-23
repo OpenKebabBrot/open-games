@@ -16,3 +16,4 @@ ul { list-style: none; padding: 0; }
 .dim { opacity: 0.5; }
 .note { padding: 0.6rem; border: 1px solid GrayText; border-radius: 0.6rem; }
 .error { color: #d33; }
+.question { font-size: 1.3rem; font-weight: 600; }

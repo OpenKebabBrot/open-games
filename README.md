@@ -2,7 +2,7 @@
 
 Partyspiele im Browser: jeder spielt am eigenen Handy und tritt per Raumcode bei.
 
-Fertig: Raum/Lobby, Imposter. Geplant: Circa Imposter, Wer ist der Lügner?, Der Dümmste fliegt.
+Spiele: Imposter, Circa Imposter, Wer ist der Lügner?, Der Dümmste fliegt.
 
 ## Starten
 
@@ -14,7 +14,7 @@ Entwickeln: `npm start` und in einem zweiten Terminal `npm run dev`. Prüfen: `n
 
 ## Eigene Wörter
 
-`server/words.json` bearbeiten, dann Server neu starten.
+`server/words.json` (Imposter) und `server/questions.json` (übrige Spiele; bei `quiz` steht die richtige Antwort zuerst) bearbeiten, dann Server neu starten.
 
 ## Grenzen
 

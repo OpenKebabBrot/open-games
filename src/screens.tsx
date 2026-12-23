@@ -1,0 +1,275 @@
+// Alle Bildschirme im Raum. Ohne Seiteneffekte beim Import, damit der Render-Test sie laden kann.
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import type { Action, GameId, View } from '../server/game.ts';
+
+type Round = NonNullable<View['round']>;
+type Act = (a: Action) => void;
+type GameProps = { view: View; code: string; act: Act; leave: () => void };
+
+const VOTE_TITLE: Record<GameId, string> = {
+  imposter: 'Wer ist der Imposter?',
+  circa: 'Wer ist der Imposter?',
+  liar: 'Wer ist der Lügner?',
+  dumbest: 'Wer ist der Dümmste?',
+};
+
+export function Game({ view, code, act, leave }: GameProps) {
+  const { round, phase, players, me } = view;
+  const host = view.host === me;
+  return (
+    <>
+      {phase === 'lobby' && <Lobby view={view} code={code} act={act} />}
+      {round && phase !== 'lobby' && <h2>{view.games[round.game]}</h2>}
+      {round?.note && phase !== 'lobby' && <p className="note">{round.note}</p>}
+      {round && !round.playing && phase !== 'end' && <p>Du spielst ab der nächsten Runde mit.</p>}
+      {phase === 'answer' && round && (
+        <>
+          <Question key={`${round.id}-${round.turn}`} round={round} act={act} />
+          {host && <button className="link" onClick={() => act({ type: 'closeAnswers' })}>Nicht länger warten</button>}
+        </>
+      )}
+      {(phase === 'talk' || phase === 'vote') && round && (
+        <>
+          {round.game === 'imposter' && round.playing && <Card key={round.id} round={round} />}
+          <Answers round={round} />
+        </>
+      )}
+      {phase === 'talk' && round && (
+        <>
+          <p>
+            {round.game === 'dumbest' ? (
+              'Wer hat sich am dümmsten angestellt?'
+            ) : (
+              <>
+                <b>{round.starter}</b> fängt an. {round.game === 'imposter' ? 'Jeder sagt reihum ein Wort dazu.' : 'Erklärt eure Antworten.'}
+              </>
+            )}
+          </p>
+          {host ? <button onClick={() => act({ type: 'openVote' })}>Abstimmung starten</button> : <p>Der Host startet die Abstimmung.</p>}
+        </>
+      )}
+      {phase === 'vote' && round && (
+        <>
+          <h2>{VOTE_TITLE[round.game]}</h2>
+          {!round.alive && <p>Du schaust zu.</p>}
+          {players
+            .filter((p) => !p.out && p.id !== me)
+            .map((p) => (
+              <button key={p.id} className={round.myVote === p.id ? '' : 'secondary'} disabled={!round.alive} aria-pressed={round.myVote === p.id} onClick={() => act({ type: 'vote', target: p.id })}>
+                {p.name}
+              </button>
+            ))}
+          {host && <button className="link" onClick={() => act({ type: 'closeVote' })}>Abstimmung jetzt beenden</button>}
+        </>
+      )}
+      {phase === 'lastchance' && round && (
+        <>
+          <h2>Letzte Chance für {round.imposters?.join(' & ')}</h2>
+          <p>Der Imposter darf einmal laut das Wort raten.</p>
+          {round.judge ? (
+            <>
+              <p>
+                Das Wort ist <b>{round.word}</b>. Richtig geraten?
+              </p>
+              <button onClick={() => act({ type: 'judge', correct: true })}>Richtig</button>
+              <button className="secondary" onClick={() => act({ type: 'judge', correct: false })}>Falsch</button>
+            </>
+          ) : (
+            <p>Die Gruppe entscheidet, ob es richtig war.</p>
+          )}
+        </>
+      )}
+      {phase === 'end' && round && (
+        <>
+          <End round={round} />
+          {host ? <button onClick={() => act({ type: 'lobby' })}>Nächste Runde</button> : <p>Der Host startet die nächste Runde.</p>}
+        </>
+      )}
+      <ul>
+        {players.map((p) => (
+          <li key={p.id} className={p.out || !p.online ? 'dim' : ''}>
+            {p.name}
+            {p.id === view.host && ' · Host'}
+            {p.out && ' · raus'}
+            {!p.online && ' · offline'}
+            {p.done && ' ✓'}
+          </li>
+        ))}
+      </ul>
+      <button className="link" onClick={leave}>Raum verlassen</button>
+    </>
+  );
+}
+
+function Question({ round, act }: { round: Round; act: Act }) {
+  const [value, setValue] = useState('');
+  if (!round.question) return null;
+  return (
+    <>
+      {round.step && <p>Frage {round.step}</p>}
+      {round.final && <p>Finale: Wer näher dran ist, gewinnt.</p>}
+      <p className="question">{round.question}</p>
+      {!round.alive ? (
+        <p>Du schaust zu.</p>
+      ) : round.options ? (
+        round.options.map((o) => (
+          <button key={o} className={round.myAnswer === o ? '' : 'secondary'} aria-pressed={round.myAnswer === o} onClick={() => act({ type: 'answer', value: o })}>
+            {o}
+          </button>
+        ))
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            act({ type: 'answer', value });
+          }}
+        >
+          <input aria-label="Deine Antwort" value={value} maxLength={60} inputMode={round.game === 'liar' ? 'text' : 'decimal'} onChange={(e) => setValue(e.target.value)} />
+          <button disabled={!value.trim()}>Antwort abschicken</button>
+          {round.myAnswer !== undefined && <p>Gespeichert: {round.myAnswer}</p>}
+        </form>
+      )}
+    </>
+  );
+}
+
+function Answers({ round }: { round: Round }) {
+  return (
+    <>
+      {round.realQuestion && (
+        <>
+          <p>Die Frage war:</p>
+          <p className="question">{round.realQuestion}</p>
+        </>
+      )}
+      {round.answers?.map((a) => (
+        <p key={a.name}>
+          {a.name}: <b>{a.answer}</b>
+        </p>
+      ))}
+      {round.results?.map((q) => (
+        <section key={q.question} className="note">
+          <p>{q.question}</p>
+          <p>
+            Richtig: <b>{q.solution}</b>
+          </p>
+          {q.answers.map((a) => (
+            <div key={a.name}>
+              {a.correct ? '✓' : '✗'} {a.name}: {a.answer}
+            </div>
+          ))}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function End({ round }: { round: Round }) {
+  if (round.game === 'dumbest')
+    return (
+      <>
+        <h2>{round.champion ?? 'Niemand'} gewinnt!</h2>
+        <Answers round={round} />
+      </>
+    );
+  return (
+    <>
+      <h2>{round.winner === 'crew' ? 'Die Gruppe gewinnt!' : 'Der Imposter gewinnt!'}</h2>
+      <p>
+        Imposter: <b>{round.imposters?.join(' & ')}</b>
+      </p>
+      {round.word ? (
+        <p>
+          Das Wort war <b>{round.word}</b> ({round.category}).
+        </p>
+      ) : (
+        <>
+          <Answers round={round} />
+          <p>Die Imposter-Frage war: {round.fakeQuestion}</p>
+        </>
+      )}
+    </>
+  );
+}
+
+function Card({ round }: { round: Round }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <button className="card" onClick={() => setOpen(!open)}>
+      {!open ? (
+        'Antippen, um deine Karte zu sehen'
+      ) : (
+        <>
+          <strong>{round.imposter ? 'Du bist der Imposter' : round.word}</strong>
+          {round.category && <span>Kategorie: {round.category}</span>}
+          <small>Antippen zum Verdecken</small>
+        </>
+      )}
+    </button>
+  );
+}
+
+function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
+  const [game, setGame] = useState<GameId>('imposter');
+  const [category, setCategory] = useState('');
+  const [imposters, setImposters] = useState(1);
+  const [hint, setHint] = useState(false);
+  const [qr, setQr] = useState('');
+  const count = view.players.filter((p) => p.online).length;
+
+  useEffect(() => {
+    QRCode.toDataURL(`${location.origin}${location.pathname}?room=${code}`, { margin: 1, width: 220 }).then(setQr);
+  }, [code]);
+
+  return (
+    <>
+      <p>Raumcode</p>
+      <p className="code">{code}</p>
+      {qr && <img src={qr} width={220} height={220} alt={`QR-Code zum Beitreten in Raum ${code}`} />}
+      {view.host !== view.me ? (
+        <p>Warte, bis der Host startet.</p>
+      ) : (
+        <>
+          <label>
+            Spiel
+            <select value={game} onChange={(e) => setGame(e.target.value as GameId)}>
+              {Object.entries(view.games).map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+          </label>
+          {game === 'imposter' && (
+            <>
+              <label>
+                Kategorie
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Zufällig</option>
+                  {view.categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              {count >= 6 && (
+                <label>
+                  Anzahl Imposter
+                  <select value={imposters} onChange={(e) => setImposters(Number(e.target.value))}>
+                    <option value={1}>1</option>
+                    <option value={2}>2</option>
+                  </select>
+                </label>
+              )}
+              <label className="row">
+                <input type="checkbox" checked={hint} onChange={(e) => setHint(e.target.checked)} />
+                Imposter sieht die Kategorie
+              </label>
+            </>
+          )}
+          <button disabled={count < 3} onClick={() => act({ type: 'start', game, category, imposters, hint })}>
+            {count < 3 ? `Noch ${3 - count} Spieler nötig` : 'Runde starten'}
+          </button>
+        </>
+      )}
+    </>
+  );
+}

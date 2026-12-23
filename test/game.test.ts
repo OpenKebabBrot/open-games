@@ -29,14 +29,17 @@ test('Imposter sieht weder Wort noch Kategorie, Zuschauer auch nicht', () => {
   assert.equal(view(r, crew).round!.word, r.round!.word);
 });
 
-test('Imposter rausgewählt: letzte Chance, dann gewinnt die Crew', () => {
+test('Imposter rausgewählt: letzte Chance, richtig geraten gewinnt', () => {
   const r = room(4);
   act(r, 'p0', { type: 'start' });
   act(r, 'p0', { type: 'openVote' });
   vote(r, r.round!.imposters[0]);
   assert.equal(r.phase, 'lastchance');
-  act(r, 'p0', { type: 'reveal' });
-  assert.equal(r.round!.winner, 'crew');
+  const [imp] = r.round!.imposters;
+  const judge = r.players.find((p) => p.id !== imp)!.id;
+  assert.ok(act(r, imp, { type: 'judge', correct: true }));
+  act(r, judge, { type: 'judge', correct: true });
+  assert.equal(r.round!.winner, 'imposter');
 });
 
 test('Zwei Unschuldige raus: Imposter gewinnt', () => {
@@ -78,4 +81,81 @@ test('Namen werden geprüft', () => {
   assert.ok(addPlayer(r, 'x', 'name0'));
   assert.ok(addPlayer(r, 'x', '   '));
   assert.ok(addPlayer(r, 'x', { evil: true }));
+});
+
+for (const game of ['circa', 'liar'] as const)
+  test(`${game}: Imposter merkt nichts, Antworten erst wenn alle fertig sind`, () => {
+    const r = room(4);
+    act(r, 'p0', { type: 'start', game });
+    const [imp] = r.round!.imposters;
+    const crew = r.players.find((p) => p.id !== imp)!.id;
+    assert.equal(view(r, imp).round!.imposter, false);
+    assert.equal(view(r, imp).round!.imposters, undefined);
+    assert.equal(view(r, imp).round!.question, r.round!.fake);
+    assert.equal(view(r, crew).round!.question, r.round!.question);
+    assert.ok(act(r, crew, { type: 'answer', value: '   ' }));
+    act(r, crew, { type: 'answer', value: '7' });
+    assert.equal(view(r, imp).round!.answers, undefined);
+    assert.ok(!JSON.stringify(view(r, imp)).includes(r.round!.question));
+    for (const p of r.players) act(r, p.id, { type: 'answer', value: '3,5' });
+    assert.equal(r.phase, 'talk');
+    assert.equal(view(r, imp).round!.realQuestion, r.round!.question);
+    assert.equal(view(r, imp).round!.answers!.length, 4);
+    act(r, 'p0', { type: 'openVote' });
+    vote(r, imp);
+    assert.equal(r.phase, 'end');
+    assert.equal(r.round!.winner, 'crew');
+  });
+
+function playQuizRound(r: Room) {
+  while (r.phase === 'answer' && !r.round!.final) {
+    const q = r.round!.quiz[r.round!.step];
+    assert.ok(!('solution' in view(r, 'p0').round!));
+    for (const id of [...r.round!.alive]) act(r, id, { type: 'answer', value: q.solution });
+  }
+}
+
+test('Der Dümmste fliegt: Runden, Rauswahl, Schätzfinale', () => {
+  const r = room(4);
+  act(r, 'p0', { type: 'start', game: 'dumbest' });
+  assert.ok(act(r, 'p0', { type: 'answer', value: 'gibt es nicht' }));
+  for (let i = 0; i < 2; i++) {
+    playQuizRound(r);
+    assert.equal(r.phase, 'talk');
+    assert.equal(view(r, 'p0').round!.results!.length, 3);
+    act(r, 'p0', { type: 'openVote' });
+    vote(r, r.round!.alive.at(-1)!);
+  }
+  assert.equal(r.round!.alive.length, 2);
+  const [a, b] = r.round!.alive;
+  const solution = r.round!.final!.solution;
+  act(r, a, { type: 'answer', value: String(solution + 1) });
+  act(r, b, { type: 'answer', value: String(solution + 50) });
+  assert.equal(r.phase, 'end');
+  assert.equal(r.round!.champion, a);
+});
+
+test('Der Dümmste fliegt: Gleichstand im Finale, Verlassen, Gleichstand in der Wahl', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: 'dumbest' });
+  playQuizRound(r);
+  act(r, 'p0', { type: 'openVote' });
+  act(r, 'p0', { type: 'vote', target: 'p1' });
+  act(r, 'p1', { type: 'vote', target: 'p2' });
+  act(r, 'p2', { type: 'vote', target: 'p0' });
+  assert.equal(r.round!.alive.length, 2);
+  const [a, b] = r.round!.alive;
+  act(r, a, { type: 'answer', value: '1' });
+  act(r, b, { type: 'answer', value: '1' });
+  assert.equal(r.phase, 'answer');
+  removePlayer(r, a);
+  assert.equal(r.phase, 'end');
+  assert.equal(r.round!.champion, b);
+});
+
+test('Fragenkatalog ist sauber', async () => {
+  const { default: q } = await import('../server/questions.json', { with: { type: 'json' } });
+  for (const [text, ...options] of q.quiz) assert.equal(new Set(options).size, 4, text);
+  for (const pair of [...q.circa, ...q.liar]) assert.equal(new Set(pair).size, 2);
+  assert.equal(new Set(q.quiz.map((x) => x[0])).size, q.quiz.length);
 });
