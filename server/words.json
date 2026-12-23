@@ -1,0 +1,7 @@
+{
+  "Essen": ["Pizza", "Döner", "Sushi", "Lasagne", "Pommes", "Currywurst", "Pfannkuchen", "Spaghetti", "Burger", "Eiscreme", "Schokolade", "Popcorn", "Croissant", "Käsefondue", "Gummibärchen", "Müsli", "Wassermelone", "Knoblauchbrot", "Tiramisu", "Brezel"],
+  "Tiere": ["Pinguin", "Giraffe", "Faultier", "Delfin", "Igel", "Krokodil", "Flamingo", "Eichhörnchen", "Elefant", "Qualle", "Waschbär", "Känguru", "Eule", "Hai", "Chamäleon", "Maulwurf", "Pfau", "Fledermaus", "Schildkröte", "Alpaka"],
+  "Orte": ["Schwimmbad", "Flughafen", "Bibliothek", "Fitnessstudio", "Kino", "Zahnarztpraxis", "Baumarkt", "Freizeitpark", "Campingplatz", "Supermarkt", "Disco", "Friseursalon", "Tankstelle", "Zoo", "Kreuzfahrtschiff", "Sauna", "Bahnhof", "Weihnachtsmarkt", "Krankenhaus", "Strand"],
+  "Gegenstände": ["Zahnbürste", "Regenschirm", "Fernbedienung", "Kühlschrank", "Kopfhörer", "Staubsauger", "Sonnenbrille", "Wecker", "Toaster", "Rucksack", "Kerze", "Ladekabel", "Schere", "Leiter", "Föhn", "Taschenlampe", "Hängematte", "Einkaufswagen", "Gartenzwerg", "Luftmatratze"],
+  "Freizeit": ["Bowling", "Angeln", "Skifahren", "Karaoke", "Wandern", "Surfen", "Minigolf", "Klettern", "Gärtnern", "Zocken", "Tanzen", "Reiten", "Grillen", "Yoga", "Tauchen", "Schlittschuhlaufen", "Puzzeln", "Flohmarkt", "Fallschirmspringen", "Kochen"]
+}

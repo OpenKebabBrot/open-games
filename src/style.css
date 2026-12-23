@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.4; }
+body { margin: 0; }
+main { max-width: 26rem; margin: 0 auto; padding: calc(1rem + env(safe-area-inset-top)) 1rem 2rem; text-align: center; }
+label { display: block; margin: 0.75rem 0; text-align: left; }
+input, select, button { font: inherit; font-size: 1.1rem; box-sizing: border-box; border-radius: 0.6rem; }
+input:not([type=checkbox]), select { display: block; width: 100%; padding: 0.7rem; border: 1px solid GrayText; }
+.row { display: flex; gap: 0.5rem; align-items: center; }
+button { width: 100%; margin: 0.35rem 0; padding: 0.85rem; border: 2px solid #5b4bdb; background: #5b4bdb; color: white; cursor: pointer; }
+button:disabled { opacity: 0.45; }
+button.secondary { background: transparent; color: inherit; }
+button.link { background: transparent; color: inherit; border: 0; text-decoration: underline; font-size: 0.95rem; }
+.card { min-height: 9rem; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.5rem; }
+.card strong { font-size: 1.8rem; }
+.code { font-size: 3rem; font-weight: 700; letter-spacing: 0.3rem; margin: 0; }
+ul { list-style: none; padding: 0; }
+.dim { opacity: 0.5; }
+.note { padding: 0.6rem; border: 1px solid GrayText; border-radius: 0.6rem; }
+.error { color: #d33; }
