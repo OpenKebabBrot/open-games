@@ -6,7 +6,7 @@ import type { Action, View } from '../server/game.ts';
 import './style.css';
 
 const socket = io();
-const linkCode = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
+const urlCode = () => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 type Reply = { error?: string; code?: string; token?: string };
 
 const stored = (): { code: string; token: string } | null => {
@@ -24,6 +24,8 @@ function App() {
   const [online, setOnline] = useState(false);
 
   function send(event: string, data: object = {}) {
+    // Nichts puffern: socket.io würde es vor dem Wiedereintritt in den Raum senden.
+    if (!socket.connected) return setError('Keine Verbindung, versuch es gleich nochmal.');
     setError('');
     socket.emit(event, data, (reply: Reply) => {
       if (reply.error === 'gone') {
@@ -33,6 +35,7 @@ function App() {
       else if (reply.token) {
         localStorage.setItem('og-session', JSON.stringify({ code: reply.code, token: reply.token }));
         setCode(reply.code!);
+        history.replaceState(null, '', `?room=${reply.code}`);
       }
     });
   }
@@ -42,7 +45,7 @@ function App() {
     const connect = () => {
       setOnline(true);
       const s = stored();
-      if (s && (!linkCode || linkCode === s.code)) send('resume', s);
+      if (s && (!urlCode() || urlCode() === s.code)) send('resume', s);
     };
     socket.on('connect', connect);
     socket.on('disconnect', () => setOnline(false));
@@ -54,6 +57,7 @@ function App() {
   }, []);
 
   function leave() {
+    if (!socket.connected) return setError('Keine Verbindung, versuch es gleich nochmal.');
     if (!confirm('Raum wirklich verlassen?')) return;
     send('leave');
     localStorage.removeItem('og-session');
@@ -73,7 +77,7 @@ function App() {
 
 function Start({ send }: { send: (event: string, data: object) => void }) {
   const [name, setName] = useState(localStorage.getItem('og-name') ?? '');
-  const [code, setCode] = useState(linkCode);
+  const [code, setCode] = useState(urlCode);
   const go = (event: string, data: object) => {
     localStorage.setItem('og-name', name);
     send(event, data);
@@ -114,7 +118,7 @@ function Game({ view, code, act, leave }: GameProps) {
       {round && (phase === 'talk' || phase === 'vote') && (
         <>
           {round.note && <p className="note">{round.note}</p>}
-          {round.playing ? <Card round={round} /> : <p>Du spielst ab der nächsten Runde mit.</p>}
+          {round.playing ? <Card key={round.id} round={round} /> : <p>Du spielst ab der nächsten Runde mit.</p>}
         </>
       )}
       {phase === 'talk' && round && (

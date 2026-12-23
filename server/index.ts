@@ -34,7 +34,8 @@ async function publish(code: string) {
 }
 
 async function enter(socket: Socket, code: string, id: string) {
-  await leaveRoom(socket);
+  // ohne await, wenn frei: sonst rutscht ein Doppeltipp durch die Prüfung in create/join
+  if (socket.data.code) await leaveRoom(socket);
   socket.data = { code, id };
   await socket.join(code);
   await publish(code);
@@ -57,6 +58,7 @@ io.on('connection', (socket) => {
     });
 
   on('create', async ({ name }) => {
+    if (socket.data.code) return {};
     if (rooms.size >= MAX_ROOMS) return { error: 'Zu viele offene Räume, versuch es später.' };
     const room = newRoom();
     const id = randomUUID();
@@ -70,6 +72,7 @@ io.on('connection', (socket) => {
   });
 
   on('join', async ({ code: raw, name }) => {
+    if (socket.data.code) return {};
     const code = typeof raw === 'string' ? raw.toUpperCase() : '';
     const entry = rooms.get(code);
     if (!entry) return { error: 'Diesen Raum gibt es nicht.' };

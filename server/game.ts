@@ -5,6 +5,8 @@ import words from './words.json' with { type: 'json' };
 export type Player = { id: string; name: string; online: boolean };
 export type Phase = 'lobby' | 'talk' | 'vote' | 'lastchance' | 'end';
 type Round = {
+  id: number;
+  names: Record<string, string>; // bleibt, auch wenn jemand den Raum verlässt
   category: string;
   word: string;
   hint: boolean;
@@ -24,7 +26,6 @@ export const MAX_PLAYERS = 20;
 
 export const newRoom = (): Room => ({ players: [], phase: 'lobby', used: new Set() });
 export const hostId = (room: Room) => (room.players.find((p) => p.online) ?? room.players[0])?.id;
-const nameOf = (room: Room, id: string) => room.players.find((p) => p.id === id)?.name ?? '?';
 const pick = <T>(list: T[]) => list[randomInt(list.length)];
 
 export function addPlayer(room: Room, id: string, rawName: unknown): string | undefined {
@@ -39,10 +40,9 @@ export function removePlayer(room: Room, id: string) {
   room.players = room.players.filter((p) => p.id !== id);
   const r = room.round;
   if (!r) return;
-  r.participants = r.participants.filter((x) => x !== id);
   r.alive = r.alive.filter((x) => x !== id);
-  r.imposters = r.imposters.filter((x) => x !== id);
   delete r.votes[id];
+  if (r.starter === id && r.alive.length) r.starter = pick(r.alive);
   for (const [voter, target] of Object.entries(r.votes)) if (target === id) delete r.votes[voter];
   if (room.phase === 'talk' || room.phase === 'vote') {
     const winner = winnerOf(r);
@@ -77,7 +77,7 @@ function tally(room: Room) {
   const out = top[0];
   r.alive = r.alive.filter((x) => x !== out);
   const caught = r.imposters.includes(out);
-  r.note = `${nameOf(room, out)} ist raus und war ${caught ? 'ein' : 'kein'} Imposter.`;
+  r.note = `${r.names[out]} ist raus und war ${caught ? 'ein' : 'kein'} Imposter.`;
   const winner = winnerOf(r);
   if (winner === 'crew') room.phase = 'lastchance';
   else if (winner) end(room, winner);
@@ -114,7 +114,8 @@ export function act(room: Room, playerId: string, action: Action): string | unde
       room.used.add(word);
       const pool = [...ids];
       const imposters = Array.from({ length: count }, () => pool.splice(randomInt(pool.length), 1)[0]);
-      room.round = { category, word, hint: !!action.hint, participants: ids, alive: [...ids], imposters, starter: pick(ids), votes: {}, note: '' };
+      const names = Object.fromEntries(room.players.map((p) => [p.id, p.name]));
+      room.round = { id: randomInt(1e9), names, category, word, hint: !!action.hint, participants: ids, alive: [...ids], imposters, starter: pick(ids), votes: {}, note: '' };
       room.phase = 'talk';
       return;
     }
@@ -164,8 +165,9 @@ export function view(room: Room, me: string) {
       // Geheim: Wort nur für Mitspieler ohne Imposter-Rolle, Imposter-Liste erst wenn alle erwischt sind.
       word: open || (playing && !imposter) ? r.word : undefined,
       category: open || (playing && (!imposter || r.hint)) ? r.category : undefined,
-      imposters: open || room.phase === 'lastchance' ? r.imposters.map((id) => nameOf(room, id)) : undefined,
-      starter: nameOf(room, r.starter),
+      imposters: open || room.phase === 'lastchance' ? r.imposters.map((id) => r.names[id]) : undefined,
+      starter: r.names[r.starter],
+      id: r.id,
       myVote: r.votes[me],
       note: r.note,
       winner: r.winner,

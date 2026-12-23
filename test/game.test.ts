@@ -69,6 +69,8 @@ test('Imposter verlässt den Raum: Runde endet', () => {
   act(r, 'p0', { type: 'start' });
   removePlayer(r, r.round!.imposters[0]);
   assert.equal(r.phase, 'end');
+  assert.match(view(r, r.players[0].id).round!.imposters![0], /^Name\d$/);
+  assert.match(view(r, r.players[0].id).round!.starter, /^Name\d$/);
 });
 
 test('Namen werden geprüft', () => {
