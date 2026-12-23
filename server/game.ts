@@ -205,11 +205,12 @@ function tally(room: Room) {
 
 // Wer das geratene Wort bewertet: jemand, der es kennt.
 const judgeId = (room: Room) =>
-  (room.players.find((p) => p.online && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id)) ?? { id: hostId(room) }).id;
+  room.players.find((p) => p.online && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id))?.id;
 
 export type Action =
   | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean }
-  | { type: 'openVote' | 'closeVote' | 'closeAnswers' | 'lobby' }
+  | { type: 'openVote' | 'closeVote' | 'lobby' }
+  | { type: 'closeAnswers'; turn: number }
   | { type: 'vote'; target: string }
   | { type: 'answer'; value: string }
   | { type: 'judge'; correct: boolean };
@@ -219,7 +220,9 @@ function parseAnswer(r: Round, value: unknown): string | undefined {
   const text = value.trim().slice(0, 60);
   if (r.game === 'liar') return text || undefined;
   if (r.game === 'dumbest' && !r.final) return r.quiz[r.step].options.includes(value) ? value : undefined;
-  const n = Number(text.replace(',', '.'));
+  // Deutsche Schreibweise: 42.195 sind zweiundvierzigtausend, 3,5 ist dreieinhalb.
+  const plain = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(text) ? text.replaceAll('.', '') : text;
+  const n = Number(plain.replace(',', '.'));
   return text && Number.isFinite(n) ? String(n) : undefined;
 }
 
@@ -227,7 +230,7 @@ function start(room: Room, action: Extract<Action, { type: 'start' }>): string |
   if (room.phase !== 'lobby' && room.phase !== 'end') return 'Es läuft schon eine Runde.';
   const ids = room.players.filter((p) => p.online).map((p) => p.id);
   if (ids.length < 3) return 'Ihr braucht mindestens 3 Spieler.';
-  const game = Object.hasOwn(GAMES, action.game ?? '') ? action.game! : 'imposter';
+  const game = typeof action.game === 'string' && Object.hasOwn(GAMES, action.game) ? action.game : 'imposter';
   const names = Object.fromEntries(room.players.map((p) => [p.id, p.name]));
   const count = game === 'imposter' && action.imposters === 2 && ids.length >= 6 ? 2 : 1;
   const r: Round = {
@@ -287,6 +290,9 @@ export function act(room: Room, playerId: string, action: Action): string | unde
       return;
     case 'closeAnswers':
       if (room.phase !== 'answer') return 'Es läuft keine Frage.';
+      if (action.turn !== r!.turn) return; // Doppeltipp: die Frage ist schon vorbei
+      if (r!.final && r!.alive.some((id) => !(id in r!.answers) && room.players.some((p) => p.id === id && p.online)))
+        return 'Im Finale warten wir auf beide, solange sie online sind.';
       answersDone(room);
       return;
     case 'lobby':

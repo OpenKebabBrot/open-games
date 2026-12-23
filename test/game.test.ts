@@ -159,3 +159,37 @@ test('Fragenkatalog ist sauber', async () => {
   for (const pair of [...q.circa, ...q.liar]) assert.equal(new Set(pair).size, 2);
   assert.equal(new Set(q.quiz.map((x) => x[0])).size, q.quiz.length);
 });
+
+test('Manipulierter Start stürzt nicht ab', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: { toString: 1, valueOf: 1 } as never });
+  assert.equal(r.round!.game, 'imposter');
+});
+
+test('Finale: Tausenderpunkt zählt, Abkürzen nur bei Offline-Finalist, Doppeltipp wirkungslos', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: 'dumbest' });
+  const turn = r.round!.turn;
+  act(r, 'p0', { type: 'closeAnswers', turn });
+  act(r, 'p0', { type: 'closeAnswers', turn });
+  assert.equal(r.round!.step, 1);
+  playQuizRound(r);
+  act(r, 'p0', { type: 'openVote' });
+  for (const [voter, target] of [['p0', 'p2'], ['p1', 'p2'], ['p2', 'p0']]) act(r, voter, { type: 'vote', target });
+  r.round!.final = { question: '?', solution: 42195 };
+  act(r, 'p0', { type: 'answer', value: '42.195' });
+  assert.ok(act(r, 'p0', { type: 'closeAnswers', turn: r.round!.turn }));
+  act(r, 'p1', { type: 'answer', value: '1000' });
+  assert.equal(r.round!.champion, 'p0');
+});
+
+test('Imposter darf sich nie selbst werten', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start' });
+  const [imp] = r.round!.imposters;
+  act(r, 'p0', { type: 'openVote' });
+  vote(r, imp);
+  for (const p of r.players) p.online = p.id === imp;
+  assert.ok(act(r, imp, { type: 'judge', correct: true }));
+  assert.equal(r.phase, 'lastchance');
+});

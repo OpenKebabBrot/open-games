@@ -53,7 +53,10 @@ io.on('connection', (socket) => {
   // Alles vom Handy ist ungeprüft: Payload kann null oder Unsinn sein.
   const on = (event: string, handler: (data: any) => Promise<object> | object) =>
     socket.on(event, async (data: unknown, ack: unknown) => {
-      const result = await handler(data && typeof data === 'object' ? data : {});
+      // Ein Fehler bei einem Handy darf nicht alle Räume beenden.
+      const result = await Promise.resolve()
+        .then(() => handler(data && typeof data === 'object' ? data : {}))
+        .catch((e) => (console.error(event, e), { error: 'Das hat nicht geklappt.' }));
       if (typeof ack === 'function') ack(result);
     });
 

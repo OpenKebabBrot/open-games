@@ -26,7 +26,7 @@ export function Game({ view, code, act, leave }: GameProps) {
       {phase === 'answer' && round && (
         <>
           <Question key={`${round.id}-${round.turn}`} round={round} act={act} />
-          {host && <button className="link" onClick={() => act({ type: 'closeAnswers' })}>Nicht länger warten</button>}
+          {host && <button className="link" onClick={() => act({ type: 'closeAnswers', turn: round.turn })}>Nicht länger warten</button>}
         </>
       )}
       {(phase === 'talk' || phase === 'vote') && round && (
@@ -78,6 +78,7 @@ export function Game({ view, code, act, leave }: GameProps) {
           ) : (
             <p>Die Gruppe entscheidet, ob es richtig war.</p>
           )}
+          {host && !round.judge && <button className="link" onClick={() => act({ type: 'lobby' })}>Ohne Wertung beenden</button>}
         </>
       )}
       {phase === 'end' && round && (
