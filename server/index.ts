@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
 import sirv from 'sirv';
-import { act, addPlayer, checkHost, HOST_GRACE_MS, newRoom, removePlayer, runBots, view, type Room } from './game.ts';
+import { act, addPlayer, checkClock, checkHost, HOST_GRACE_MS, newRoom, removePlayer, runBots, view, type Room } from './game.ts';
 import { limiter, visitor } from './limit.ts';
 
 const PORT = Number(process.env.PORT ?? 8796);
@@ -24,7 +24,7 @@ const open = new Map<string, number>();
 const TOO_FAST = { error: 'Zu viele Versuche, warte kurz.' };
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-type Entry = { room: Room; tokens: Map<string, string>; touched: number };
+type Entry = { room: Room; tokens: Map<string, string>; touched: number; clock?: NodeJS.Timeout };
 const rooms = new Map<string, Entry>(); // shortcut: nur im Speicher, ein Neustart beendet alle Räume
 
 const serve = sirv(fileURLToPath(new URL('../dist', import.meta.url)), { single: true });
@@ -48,7 +48,11 @@ async function publish(code: string) {
   const entry = rooms.get(code);
   if (!entry) return;
   entry.touched = Date.now();
+  checkClock(entry.room);
   runBots(entry.room);
+  clearTimeout(entry.clock);
+  const { phase, round } = entry.room;
+  if (phase === 'answer' && round?.deadline) entry.clock = setTimeout(() => void publish(code), Math.max(1, round.deadline - Date.now()));
   const sockets = await io.in(code).fetchSockets();
   const online = new Set(sockets.map((s) => s.data.id));
   for (const p of entry.room.players) {

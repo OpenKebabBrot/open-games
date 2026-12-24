@@ -38,12 +38,13 @@ type Round = {
   quiz: Quiz[];
   step: number;
   turn: number;
+  deadline?: number; // nur mit Timer
   score: Record<string, number>;
   results: Result[];
   final?: { question: string; solution: number };
   champion?: string;
 };
-type Settings = { game: GameId; category: string; imposters: number; hint: boolean };
+type Settings = { game: GameId; category: string; imposters: number; hint: boolean; timer: boolean };
 export type Room = { players: Player[]; host?: string; phase: Phase; round?: Round; settings: Settings; used: Set<string>; testMode?: boolean };
 
 const WORDS: Record<string, string[]> = words;
@@ -51,9 +52,10 @@ export const CATEGORIES = Object.keys(WORDS);
 export const MAX_PLAYERS = 20;
 const QUESTIONS_PER_ROUND = 3;
 export const HOST_GRACE_MS = 30_000;
+export const QUIZ_MS = 20_000;
 
 export const newRoom = (testMode = false): Room => ({
-  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: false }, used: new Set(), testMode,
+  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: false, timer: false }, used: new Set(), testMode,
 });
 const nextHost = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
 
@@ -137,6 +139,16 @@ function crown(room: Room, id: string | undefined) {
   room.phase = 'end';
 }
 
+function startClock(room: Room) {
+  const r = room.round!;
+  r.deadline = room.settings.timer && !r.final ? Date.now() + QUIZ_MS : undefined;
+}
+
+// Zeit abgelaufen: Wer nicht geantwortet hat, geht leer aus.
+export function checkClock(room: Room, now = Date.now()) {
+  if (room.phase === 'answer' && room.round?.deadline && now >= room.round.deadline) answersDone(room);
+}
+
 function nextQuizRound(room: Room) {
   const r = room.round!;
   r.answers = {};
@@ -154,6 +166,7 @@ function nextQuizRound(room: Room) {
       return { text, solution: options[0], options: shuffle(options) };
     });
   }
+  startClock(room);
   room.phase = 'answer';
 }
 
@@ -178,6 +191,7 @@ function answersDone(room: Room) {
   r.answers = {};
   r.turn++;
   if (++r.step >= r.quiz.length) room.phase = 'talk';
+  else startClock(room);
 }
 
 function finishFinal(room: Room) {
@@ -236,7 +250,7 @@ const judgeId = (room: Room) =>
   room.players.find((p) => p.online && !p.bot && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id))?.id;
 
 export type Action =
-  | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean }
+  | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean; timer?: boolean }
   | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' | 'imposterWins' }
   | { type: 'closeAnswers'; turn: number }
   | { type: 'vote' | 'kick' | 'makeHost'; target: string }
@@ -267,6 +281,7 @@ function start(room: Room, action: Extract<Action, { type: 'start' }>): string |
     category: CATEGORIES.includes(action.category ?? '') ? action.category! : '',
     imposters: action.imposters === 2 ? 2 : 1,
     hint: !!action.hint,
+    timer: !!action.timer,
   };
   const r: Round = {
     id: randomInt(1e9), game, names, participants: ids, alive: [...ids],
@@ -299,8 +314,8 @@ export function act(room: Room, playerId: string, action: Action): string | unde
     return;
   }
   if (action?.type === 'answer') {
+    if (r && action.turn !== undefined && action.turn !== r.turn) return; // Doppeltipp oder Zeit abgelaufen: galt der vorigen Frage
     if (room.phase !== 'answer' || !r?.alive.includes(playerId)) return 'Du kannst gerade nicht antworten.';
-    if (action.turn !== undefined && action.turn !== r.turn) return; // Doppeltipp: galt der vorigen Frage
     const value = parseAnswer(r, action.value);
     if (value === undefined) return r.game === 'liar' ? 'Bitte schreib eine Antwort.' : 'Bitte gib eine Zahl ein.';
     r.answers[playerId] = value;
@@ -438,6 +453,8 @@ function roundView(room: Room, r: Round, me: string) {
     options: quiz?.options,
     step: quiz && `${r.step + 1}/${r.quiz.length}`,
     final: !!r.final,
+    // Restzeit statt Uhrzeit: Handyuhren gehen falsch.
+    timeLeft: answering && r.deadline ? Math.max(0, r.deadline - Date.now()) : undefined,
     myAnswer: r.answers[me],
     realQuestion: revealed ? r.question : undefined,
     fakeQuestion: askGame && open ? r.fake : undefined,

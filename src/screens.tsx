@@ -14,10 +14,46 @@ const VOTE_TITLE: Record<GameId, string> = {
   dumbest: 'Wer ist der Dümmste?',
 };
 
+// Display bleibt an; beim Wechsel in eine andere App gibt der Browser die Sperre frei, deshalb neu anfordern.
+function useAwake(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    let lock: WakeLockSentinel | undefined;
+    let over = false;
+    const request = async () => {
+      if (document.visibilityState !== 'visible') return;
+      // Ältere Browser können es nicht, Energiesparmodus darf ablehnen.
+      const next = await navigator.wakeLock?.request('screen').catch(() => undefined);
+      if (over) void next?.release();
+      else lock = next;
+    };
+    void request();
+    document.addEventListener('visibilitychange', request);
+    return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', request);
+      void lock?.release();
+    };
+  }, [active]);
+}
+
+function Countdown({ ms }: { ms: number }) {
+  const [left, setLeft] = useState(ms);
+  useEffect(() => {
+    const end = Date.now() + ms;
+    const tick = () => setLeft(Math.max(0, end - Date.now()));
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return <p role="timer">Noch <b>{Math.ceil(left / 1000)}</b> Sekunden</p>;
+}
+
 export function Game({ view, code, act, leave }: GameProps) {
   const { round, phase, players, me } = view;
   const host = view.host === me;
   const [manage, setManage] = useState(false);
+  useAwake(phase !== 'lobby' && phase !== 'end');
   return (
     <>
       <section className={`screen phase-${phase}`}>
@@ -171,6 +207,7 @@ function Question({ round, act }: { round: Round; act: Act }) {
     <>
       {round.step && <p>Frage {round.step}</p>}
       {round.final && <p>Finale: Wer näher dran ist, gewinnt.</p>}
+      {round.timeLeft !== undefined && <Countdown ms={round.timeLeft} />}
       <p className="question">{round.question}</p>
       {!round.alive ? (
         <p>Du schaust zu.</p>
@@ -281,6 +318,7 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
   const [category, setCategory] = useState(view.settings.category);
   const [imposters, setImposters] = useState(view.settings.imposters);
   const [hint, setHint] = useState(view.settings.hint);
+  const [timer, setTimer] = useState(view.settings.timer);
   const [qr, setQr] = useState('');
   const count = view.players.filter((p) => p.online).length;
 
@@ -333,7 +371,13 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
               </label>
             </>
           )}
-          <button disabled={count < 3} onClick={() => act({ type: 'start', game, category, imposters, hint })}>
+          {game === 'dumbest' && (
+            <label className="row">
+              <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} />
+              20 Sekunden pro Quizfrage
+            </label>
+          )}
+          <button disabled={count < 3} onClick={() => act({ type: 'start', game, category, imposters, hint, timer })}>
             {count < 3 ? `Noch ${3 - count} Spieler nötig` : 'Runde starten'}
           </button>
           {view.testMode && <button className="secondary" onClick={() => act({ type: 'addBots' })}>3 Testspieler hinzufügen</button>}

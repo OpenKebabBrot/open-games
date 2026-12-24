@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, addPlayer, checkHost, HOST_GRACE_MS, newRoom, removePlayer, runBots, view, type Room } from '../server/game.ts';
+import { act, addPlayer, checkClock, checkHost, HOST_GRACE_MS, newRoom, QUIZ_MS, removePlayer, runBots, view, type Room } from '../server/game.ts';
 
 function room(n: number): Room {
   const r = newRoom();
@@ -161,7 +161,9 @@ test('Fragenkatalog ist sauber', async () => {
   const { default: q } = await import('../server/questions.json', { with: { type: 'json' } });
   for (const [text, ...options] of q.quiz) assert.equal(new Set(options).size, 4, text);
   for (const pair of [...q.circa, ...q.liar]) assert.equal(new Set(pair).size, 2);
-  assert.equal(new Set(q.quiz.map((x) => x[0])).size, q.quiz.length);
+  for (const list of [q.quiz, q.estimate, q.circa, q.liar]) assert.equal(new Set(list.map((x) => x[0])).size, list.length);
+  // Das Zahlenfeld am iPhone hat kein Minus.
+  for (const [text, n] of q.estimate) assert.ok(typeof n === 'number' && n > 0, String(text));
 });
 
 test('Manipulierter Start stürzt nicht ab', () => {
@@ -305,7 +307,7 @@ test('Auswahl bleibt für „Nochmal“ erhalten, Abbrechen gibt keine Punkte', 
   act(r, 'p0', { type: 'abort', round: r.round!.id });
   assert.equal(r.phase, 'lobby');
   assert.ok(r.players.every((p) => !p.points));
-  assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
+  assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Tiere', imposters: 2, hint: true, timer: false });
   act(r, 'p0', { type: 'start', ...r.settings });
   act(r, 'p0', { type: 'imposterWins' });
   assert.ok(act(r, 'p0', { type: 'abort', round: r.round!.id }));
@@ -347,4 +349,29 @@ test('Doppeltipp beantwortet nicht die nächste Frage', () => {
   act(r, 'p0', { type: 'closeAnswers', turn });
   act(r, 'p1', { type: 'answer', value: r.round!.quiz[1].solution, turn });
   assert.deepEqual(r.round!.answers, {});
+});
+
+test('Timer: Quizfrage läuft ab, Finale und Spiel ohne Timer nicht', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: 'dumbest', timer: true });
+  assert.ok(view(r, 'p0').round!.timeLeft! <= QUIZ_MS);
+  act(r, 'p0', { type: 'answer', value: r.round!.quiz[0].solution });
+  checkClock(r, r.round!.deadline! - 1);
+  assert.equal(r.round!.step, 0);
+  for (let i = 0; i < 3; i++) checkClock(r, r.round!.deadline!);
+  assert.equal(r.phase, 'talk');
+  assert.deepEqual(r.round!.score, { p0: 1 });
+  assert.equal(act(r, 'p1', { type: 'answer', value: 'zu spät', turn: r.round!.turn - 1 }), undefined);
+  checkClock(r, Infinity);
+  assert.equal(r.phase, 'talk');
+  act(r, 'p0', { type: 'openVote' });
+  vote(r, 'p2');
+  assert.ok(r.round!.final);
+  assert.equal(view(r, 'p0').round!.timeLeft, undefined);
+  checkClock(r, Infinity);
+  assert.equal(r.phase, 'answer');
+  const off = room(3);
+  act(off, 'p0', { type: 'start', game: 'dumbest' });
+  checkClock(off, Infinity);
+  assert.equal(off.round!.step, 0);
 });
