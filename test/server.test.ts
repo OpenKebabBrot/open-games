@@ -71,9 +71,11 @@ test('Entfernter Spieler fliegt raus, Host bleibt bei kurzem Abbruch Host', { ti
   assert.equal((await handshake(`http://127.0.0.1:${port}`)).status, 200);
 
   // Höchstens drei Tabs je Spieler, der älteste weicht.
-  const extra = [connect(), connect(), connect(), connect()];
-  const closed = new Promise<void>((resolve) => extra[0].once('disconnect', () => resolve()));
-  for (const s of extra) assert.ok((await s.emitWithAck('resume', guestAgain)).token);
+  c.close();
+  const oldest = connect();
+  const closed = new Promise<void>((resolve) => oldest.once('disconnect', () => resolve()));
+  // Nacheinander verbinden, sonst steht nicht fest, wer der älteste ist.
+  for (const s of [oldest, connect, connect, connect]) assert.ok((await (typeof s === 'function' ? s() : s).emitWithAck('resume', guestAgain)).token);
   await closed;
 
   // Raumcodes lassen sich nicht durchprobieren, andere Räume bleiben nutzbar.
