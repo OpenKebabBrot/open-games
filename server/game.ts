@@ -10,7 +10,7 @@ export const GAMES = {
   dumbest: 'Der Dümmste fliegt',
 } as const;
 export type GameId = keyof typeof GAMES;
-export type Player = { id: string; name: string; online: boolean; bot?: boolean };
+export type Player = { id: string; name: string; online: boolean; bot?: boolean; points?: number };
 export type Phase = 'lobby' | 'answer' | 'talk' | 'vote' | 'lastchance' | 'end';
 type Quiz = { text: string; options: string[]; solution: string };
 type Result = { question: string; solution: string; answers: { name: string; answer: string; correct: boolean }[] };
@@ -104,13 +104,21 @@ function winnerOf(r: Round) {
   if (imposters >= r.alive.length - imposters) return 'imposter';
 }
 
+// Jeder Sieger bekommt einen Punkt; die Punkte gelten, solange der Raum offen ist.
+function reward(room: Room, ids: string[]) {
+  for (const p of room.players) if (ids.includes(p.id)) p.points = (p.points ?? 0) + 1;
+}
+
 function end(room: Room, winner: 'crew' | 'imposter') {
-  room.round!.winner = winner;
+  const r = room.round!;
+  reward(room, winner === 'imposter' ? r.imposters : r.participants.filter((id) => !r.imposters.includes(id)));
+  r.winner = winner;
   room.phase = 'end';
 }
 
 function crown(room: Room, id: string | undefined) {
   room.round!.champion = id;
+  if (id) reward(room, [id]);
   room.phase = 'end';
 }
 
@@ -197,21 +205,20 @@ function tally(room: Room) {
   }
   const caught = r.imposters.includes(out);
   r.note = `${r.names[out]} ist raus und war ${caught ? 'ein' : 'kein'} Imposter.`;
-  const winner = winnerOf(r);
+  // Circa: der erste falsche Rauswurf entscheidet für den Imposter.
+  const winner = r.game === 'circa' && !caught ? 'imposter' : winnerOf(r);
   // Nur beim Wort-Spiel gibt es etwas zu erraten.
   if (winner === 'crew' && r.game === 'imposter') room.phase = 'lastchance';
   else if (winner) end(room, winner);
 }
 
 // Wer das geratene Wort bewertet: jemand, der es kennt.
-const judgeId = (room: Room) => {
-  const crew = room.players.filter((p) => p.online && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id));
-  return crew.find((p) => !p.bot)?.id ?? (crew.some((p) => p.bot) ? hostId(room) : undefined);
-};
+const judgeId = (room: Room) =>
+  room.players.find((p) => p.online && !p.bot && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id))?.id;
 
 export type Action =
   | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean }
-  | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' }
+  | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' | 'imposterWins' }
   | { type: 'closeAnswers'; turn: number }
   | { type: 'vote'; target: string }
   | { type: 'answer'; value: string }
@@ -273,7 +280,7 @@ export function act(room: Room, playerId: string, action: Action): string | unde
     return;
   }
   if (action?.type === 'judge') {
-    if (room.phase !== 'lastchance' || playerId !== judgeId(room)) return 'Das darfst du gerade nicht.';
+    if (room.phase !== 'lastchance' || playerId !== judgeId(room) && playerId !== hostId(room)) return 'Das darfst du gerade nicht.';
     end(room, action.correct === true ? 'imposter' : 'crew');
     return;
   }
@@ -305,6 +312,10 @@ export function act(room: Room, playerId: string, action: Action): string | unde
       if (r!.final && r!.alive.some((id) => !(id in r!.answers) && room.players.some((p) => p.id === id && p.online)))
         return 'Im Finale warten wir auf beide, solange sie online sind.';
       answersDone(room);
+      return;
+    case 'imposterWins':
+      if (!r || r.game === 'dumbest' || !['talk', 'vote', 'lastchance'].includes(room.phase)) return 'Gerade nicht möglich.';
+      end(room, 'imposter');
       return;
     case 'lobby':
       room.phase = 'lobby';
@@ -381,7 +392,7 @@ function roundView(room: Room, r: Round, me: string) {
     final: !!r.final,
     myAnswer: r.answers[me],
     realQuestion: revealed ? r.question : undefined,
-    fakeQuestion: askGame && open ? r.fake : undefined,
+    fakeQuestion: (askGame && open) || (r.game === 'liar' && revealed) ? r.fake : undefined,
     answers: revealed ? r.participants.filter((id) => id in r.answers).map((id) => ({ name: r.names[id], answer: r.answers[id] })) : undefined,
     results: r.game === 'dumbest' && !answering ? r.results : undefined,
     champion: r.champion && r.names[r.champion],

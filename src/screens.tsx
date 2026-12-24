@@ -67,19 +67,19 @@ export function Game({ view, code, act, leave }: GameProps) {
         <>
           <h2>Letzte Chance für {round.imposters?.join(' & ')}</h2>
           <p>Der Imposter darf einmal laut das Wort raten.</p>
-          {round.judge ? (
+          {round.judge || host ? (
             <>
-              <p>
-                Das Wort ist <b>{round.word}</b>. Richtig geraten?
-              </p>
+              <p>{round.word ? <>Das Wort ist <b>{round.word}</b>. </> : null}Richtig geraten?</p>
               <button onClick={() => act({ type: 'judge', correct: true })}>Richtig</button>
               <button className="secondary" onClick={() => act({ type: 'judge', correct: false })}>Falsch</button>
             </>
           ) : (
             <p>Die Gruppe entscheidet, ob es richtig war.</p>
           )}
-          {host && !round.judge && <button className="link" onClick={() => act({ type: 'lobby' })}>Ohne Wertung beenden</button>}
         </>
+      )}
+      {host && round && round.game !== 'dumbest' && (phase === 'talk' || phase === 'vote') && (
+        <button className="link" onClick={() => confirm('Runde beenden, der Imposter gewinnt?') && act({ type: 'imposterWins' })}>Imposter hat gewonnen</button>
       )}
       {phase === 'end' && round && (
         <>
@@ -87,6 +87,7 @@ export function Game({ view, code, act, leave }: GameProps) {
           {host ? <button onClick={() => act({ type: 'lobby' })}>Nächste Runde</button> : <p>Der Host startet die nächste Runde.</p>}
         </>
       )}
+      {(phase === 'lobby' || phase === 'end') && <Leaderboard players={players} />}
       <ul>
         {players.map((p) => (
           <li key={p.id} className={p.out || !p.online ? 'dim' : ''}>
@@ -100,6 +101,24 @@ export function Game({ view, code, act, leave }: GameProps) {
       </ul>
       <button className="link" onClick={leave}>Raum verlassen</button>
     </>
+  );
+}
+
+function Leaderboard({ players }: { players: View['players'] }) {
+  if (!players.some((p) => p.points)) return null;
+  return (
+    <section className="leaderboard">
+      <h3>Punkte</h3>
+      <ol>
+        {[...players]
+          .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
+          .map((p) => (
+            <li key={p.id}>
+              {p.name}: <b>{p.points ?? 0}</b>
+            </li>
+          ))}
+      </ol>
+    </section>
   );
 }
 
@@ -142,6 +161,7 @@ function Answers({ round }: { round: Round }) {
         <>
           <p>Die Frage war:</p>
           <p className="question">{round.realQuestion}</p>
+          {round.fakeQuestion && <p>Die Imposter-Frage war: <b>{round.fakeQuestion}</b></p>}
         </>
       )}
       {round.answers?.map((a) => (
@@ -187,7 +207,6 @@ function End({ round }: { round: Round }) {
       ) : (
         <>
           <Answers round={round} />
-          <p>Die Imposter-Frage war: {round.fakeQuestion}</p>
         </>
       )}
     </>

@@ -37,7 +37,7 @@ test('Imposter rausgewählt: letzte Chance, richtig geraten gewinnt', () => {
   assert.equal(r.phase, 'lastchance');
   const [imp] = r.round!.imposters;
   const judge = r.players.find((p) => p.id !== imp)!.id;
-  assert.ok(act(r, imp, { type: 'judge', correct: true }));
+  if (imp !== 'p0') assert.ok(act(r, imp, { type: 'judge', correct: true }));
   act(r, judge, { type: 'judge', correct: true });
   assert.equal(r.round!.winner, 'imposter');
 });
@@ -183,13 +183,13 @@ test('Finale: Tausenderpunkt zählt, Abkürzen nur bei Offline-Finalist, Doppelt
   assert.equal(r.round!.champion, 'p0');
 });
 
-test('Imposter darf sich nie selbst werten', () => {
+test('Imposter wertet sich nicht selbst, außer er ist Spielleiter', () => {
   const r = room(3);
   act(r, 'p0', { type: 'start' });
-  const [imp] = r.round!.imposters;
+  r.round!.imposters = ['p1'];
+  const imp = 'p1';
   act(r, 'p0', { type: 'openVote' });
   vote(r, imp);
-  for (const p of r.players) p.online = p.id === imp;
   assert.ok(act(r, imp, { type: 'judge', correct: true }));
   assert.equal(r.phase, 'lastchance');
 });
@@ -218,4 +218,28 @@ test('Ohne Testmodus keine Testspieler', () => {
   const r = room(3);
   assert.ok(act(r, 'p0', { type: 'addBots' }));
   assert.equal(r.players.length, 3);
+});
+
+test('Circa: ein falscher Rauswurf reicht, Sieger bekommen Punkte', () => {
+  const r = room(5);
+  act(r, 'p0', { type: 'start', game: 'circa' });
+  const [imp] = r.round!.imposters;
+  for (const p of r.players) act(r, p.id, { type: 'answer', value: '3' });
+  act(r, 'p0', { type: 'openVote' });
+  vote(r, r.players.find((p) => p.id !== imp)!.id);
+  assert.equal(r.phase, 'end');
+  assert.equal(r.round!.winner, 'imposter');
+  for (const p of r.players) assert.equal(p.points ?? 0, p.id === imp ? 1 : 0);
+});
+
+test('Spielleiter erklärt den Imposter zum Sieger; Lügner zeigt beide Fragen', () => {
+  const r = room(4);
+  act(r, 'p0', { type: 'start', game: 'liar' });
+  for (const p of r.players) act(r, p.id, { type: 'answer', value: 'x' });
+  assert.equal(view(r, 'p2').round!.fakeQuestion, r.round!.fake);
+  assert.ok(act(r, 'p1', { type: 'imposterWins' }));
+  assert.equal(act(r, 'p0', { type: 'imposterWins' }), undefined);
+  assert.equal(r.round!.winner, 'imposter');
+  assert.ok(act(r, 'p0', { type: 'imposterWins' }));
+  assert.equal(r.players.reduce((n, p) => n + (p.points ?? 0), 0), 1);
 });
