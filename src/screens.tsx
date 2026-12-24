@@ -61,7 +61,12 @@ export function Game({ view, code, act, leave }: GameProps) {
                 {p.name}
               </button>
             ))}
-          {host && <button className="link" onClick={() => act({ type: 'closeVote' })}>Abstimmung jetzt beenden</button>}
+          {round.alive && (
+            <button className={round.myVote === '' ? '' : 'secondary'} aria-pressed={round.myVote === ''} onClick={() => act({ type: 'vote', target: '' })}>
+              Neutral bleiben
+            </button>
+          )}
+          {host && view.onlyOfflineMissing && <button className="link" onClick={() => act({ type: 'closeVote' })}>Ohne Offline-Spieler beenden</button>}
         </>
       )}
       {phase === 'lastchance' && round && (

@@ -94,7 +94,7 @@ export function removePlayer(room: Room, id: string) {
     const winner = winnerOf(r);
     if (winner) return end(room, winner);
   }
-  if (room.phase === 'vote' && r.alive.every((x) => r.votes[x])) tally(room);
+  if (room.phase === 'vote' && r.alive.every((x) => x in r.votes)) tally(room);
   else if (room.phase === 'answer' && r.alive.every((x) => x in r.answers)) answersDone(room);
 }
 
@@ -183,7 +183,7 @@ function finishFinal(room: Room) {
 function tally(room: Room) {
   const r = room.round!;
   const counts: Record<string, number> = {};
-  for (const target of Object.values(r.votes)) counts[target] = (counts[target] ?? 0) + 1;
+  for (const target of Object.values(r.votes).filter(Boolean)) counts[target] = (counts[target] ?? 0) + 1;
   const max = Math.max(0, ...Object.values(counts));
   let top = Object.keys(counts).filter((id) => counts[id] === max);
   r.votes = {};
@@ -194,7 +194,7 @@ function tally(room: Room) {
     top = [pick(top.filter((id) => (r.score[id] ?? 0) === worst))];
   }
   if (top.length !== 1) {
-    r.note = 'Gleichstand: Niemand fliegt. Redet noch eine Runde.';
+    r.note = `${top.length ? 'Gleichstand' : 'Alle haben sich enthalten'}: Niemand fliegt. Redet noch eine Runde.`;
     return;
   }
   const out = top[0];
@@ -205,12 +205,14 @@ function tally(room: Room) {
   }
   const caught = r.imposters.includes(out);
   r.note = `${r.names[out]} ist raus und war ${caught ? 'ein' : 'kein'} Imposter.`;
-  // Circa: der erste falsche Rauswurf entscheidet für den Imposter.
-  const winner = r.game === 'circa' && !caught ? 'imposter' : winnerOf(r);
+  // Fragespiele: der erste falsche Rauswurf entscheidet für den Imposter.
+  const winner = r.game !== 'imposter' && !caught ? 'imposter' : winnerOf(r);
   // Nur beim Wort-Spiel gibt es etwas zu erraten.
   if (winner === 'crew' && r.game === 'imposter') room.phase = 'lastchance';
   else if (winner) end(room, winner);
 }
+
+const waiting = (room: Room) => room.players.filter((p) => room.round!.alive.includes(p.id) && !(p.id in room.round!.votes));
 
 // Wer das geratene Wort bewertet: jemand, der es kennt.
 const judgeId = (room: Room) =>
@@ -266,9 +268,10 @@ export function act(room: Room, playerId: string, action: Action): string | unde
   const r = room.round;
   if (action?.type === 'vote') {
     if (room.phase !== 'vote' || !r?.alive.includes(playerId)) return 'Du kannst gerade nicht abstimmen.';
-    if (!r.alive.includes(action.target) || action.target === playerId) return 'Ungültige Stimme.';
+    // Leeres Ziel = neutral.
+    if (action.target !== '' && (!r.alive.includes(action.target) || action.target === playerId)) return 'Ungültige Stimme.';
     r.votes[playerId] = action.target;
-    if (r.alive.every((id) => r.votes[id])) tally(room);
+    if (r.alive.every((id) => id in r.votes)) tally(room);
     return;
   }
   if (action?.type === 'answer') {
@@ -304,6 +307,8 @@ export function act(room: Room, playerId: string, action: Action): string | unde
       return;
     case 'closeVote':
       if (room.phase !== 'vote') return 'Es läuft keine Abstimmung.';
+      // Nur Offline-Spieler dürfen fehlen, sonst hängt die Runde an einem toten Handy.
+      if (waiting(room).some((p) => p.online)) return 'Es haben noch nicht alle gewählt.';
       tally(room);
       return;
     case 'closeAnswers':
@@ -354,12 +359,13 @@ export function view(room: Room, me: string) {
     host: hostId(room),
     phase: room.phase,
     categories: CATEGORIES,
+    onlyOfflineMissing: room.phase === 'vote' && waiting(room).every((p) => !p.online),
     testMode: !!room.testMode,
     games: GAMES,
     players: room.players.map((p) => ({
       ...p,
       out: !!room.round && room.round.participants.includes(p.id) && !room.round.alive.includes(p.id),
-      done: room.phase === 'vote' ? !!room.round?.votes[p.id] : room.phase === 'answer' && !!room.round && p.id in room.round.answers,
+      done: room.phase === 'vote' ? !!room.round && p.id in room.round.votes : room.phase === 'answer' && !!room.round && p.id in room.round.answers,
     })),
     round: room.round && roundView(room, room.round, me),
   };
@@ -392,7 +398,7 @@ function roundView(room: Room, r: Round, me: string) {
     final: !!r.final,
     myAnswer: r.answers[me],
     realQuestion: revealed ? r.question : undefined,
-    fakeQuestion: (askGame && open) || (r.game === 'liar' && revealed) ? r.fake : undefined,
+    fakeQuestion: askGame && open ? r.fake : undefined,
     answers: revealed ? r.participants.filter((id) => id in r.answers).map((id) => ({ name: r.names[id], answer: r.answers[id] })) : undefined,
     results: r.game === 'dumbest' && !answering ? r.results : undefined,
     champion: r.champion && r.names[r.champion],

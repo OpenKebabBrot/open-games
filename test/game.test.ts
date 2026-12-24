@@ -62,7 +62,11 @@ test('Regeln: nur Host, mindestens 3, keine eigene Stimme, Gleichstand', () => {
   assert.ok(act(r, 'p0', { type: 'vote', target: 'p0' }));
   act(r, 'p0', { type: 'vote', target: 'p1' });
   act(r, 'p1', { type: 'vote', target: 'p0' });
-  act(r, 'p0', { type: 'closeVote' });
+  assert.ok(act(r, 'p0', { type: 'closeVote' }));
+  assert.equal(r.phase, 'vote');
+  act(r, 'p2', { type: 'vote', target: '' });
+  assert.equal(r.phase, 'vote');
+  act(r, 'p3', { type: 'vote', target: '' });
   assert.equal(r.phase, 'talk');
   assert.equal(r.round!.alive.length, 4);
 });
@@ -232,14 +236,41 @@ test('Circa: ein falscher Rauswurf reicht, Sieger bekommen Punkte', () => {
   for (const p of r.players) assert.equal(p.points ?? 0, p.id === imp ? 1 : 0);
 });
 
-test('Spielleiter erklärt den Imposter zum Sieger; Lügner zeigt beide Fragen', () => {
+test('Spielleiter erklärt den Imposter zum Sieger; Imposter-Frage erst am Ende', () => {
   const r = room(4);
   act(r, 'p0', { type: 'start', game: 'liar' });
   for (const p of r.players) act(r, p.id, { type: 'answer', value: 'x' });
-  assert.equal(view(r, 'p2').round!.fakeQuestion, r.round!.fake);
+  assert.equal(view(r, 'p2').round!.fakeQuestion, undefined);
   assert.ok(act(r, 'p1', { type: 'imposterWins' }));
   assert.equal(act(r, 'p0', { type: 'imposterWins' }), undefined);
   assert.equal(r.round!.winner, 'imposter');
+  assert.equal(view(r, 'p2').round!.fakeQuestion, r.round!.fake);
   assert.ok(act(r, 'p0', { type: 'imposterWins' }));
   assert.equal(r.players.reduce((n, p) => n + (p.points ?? 0), 0), 1);
+});
+
+test('Lügner: ein falscher Rauswurf reicht', () => {
+  const r = room(5);
+  act(r, 'p0', { type: 'start', game: 'liar' });
+  const [imp] = r.round!.imposters;
+  for (const p of r.players) act(r, p.id, { type: 'answer', value: 'x' });
+  act(r, 'p0', { type: 'openVote' });
+  vote(r, r.players.find((p) => p.id !== imp)!.id);
+  assert.equal(r.round!.winner, 'imposter');
+});
+
+test('Alle neutral: niemand fliegt; Offline-Spieler blockiert nicht', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start' });
+  act(r, 'p0', { type: 'openVote' });
+  for (const p of r.players) act(r, p.id, { type: 'vote', target: '' });
+  assert.equal(r.phase, 'talk');
+  assert.equal(r.round!.alive.length, 3);
+  act(r, 'p0', { type: 'openVote' });
+  act(r, 'p0', { type: 'vote', target: '' });
+  act(r, 'p1', { type: 'vote', target: '' });
+  r.players[2].online = false;
+  assert.equal(view(r, 'p0').onlyOfflineMissing, true);
+  act(r, 'p0', { type: 'closeVote' });
+  assert.equal(r.phase, 'talk');
 });
