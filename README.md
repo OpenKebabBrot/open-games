@@ -24,4 +24,4 @@ Räume liegen nur im Speicher, ein Neustart beendet alle.
 
 ## Öffentlich betreiben
 
-Hinter einem Reverse Proxy mit HTTPS (`deploy/nginx.conf`). `PROXY_IP` auf dessen Adresse setzen, sonst zählen alle Besucher als einer. `TEST_BOTS` weglassen. Starten und aktualisieren: `docker compose up -d --build` (beendet laufende Räume).
+Hinter einem Reverse Proxy mit HTTPS (Caddy im Container `proxy`). `PROXY_IP` auf dessen Adresse setzen, sonst zählen alle Besucher als einer. `TEST_BOTS` weglassen. Starten und aktualisieren: `docker compose up -d --build` (beendet laufende Räume).

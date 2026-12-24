@@ -4,7 +4,7 @@ services:
     build: .
     restart: unless-stopped
     ports: ["192.168.178.62:8797:8797"] # nur Heimnetz, öffentlich erst über nginx
-    environment: { HOST: 0.0.0.0, PORT: 8797, PROXY_IP: 192.168.178.64 }
+    environment: { HOST: 0.0.0.0, PORT: 8797, PROXY_IP: 192.168.178.68 }
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
