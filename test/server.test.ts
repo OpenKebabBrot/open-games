@@ -61,4 +61,11 @@ test('Entfernter Spieler fliegt raus, Host bleibt bei kurzem Abbruch Host', { ti
   const back = viewWhere(b, (v) => v.players[0].online);
   assert.deepEqual(await connect().emitWithAck('resume', host), host);
   assert.equal((await back).host, players[0].id);
+
+  // Raumcodes lassen sich nicht durchprobieren, andere Räume bleiben nutzbar.
+  const guesser = connect();
+  let reply: { error?: string } = {};
+  for (let i = 0; i < 31; i++) reply = await guesser.emitWithAck('join', { code: '????', name: 'X' });
+  assert.match(reply.error!, /Zu viele Versuche/);
+  assert.deepEqual(await b.emitWithAck('act', { type: 'vote', target: '' }), { error: 'Du kannst gerade nicht abstimmen.' });
 });

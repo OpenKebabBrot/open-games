@@ -20,4 +20,8 @@ Entwickeln: `npm start` und in einem zweiten Terminal `npm run dev`. Prüfen: `n
 
 ## Grenzen
 
-Räume liegen nur im Speicher. Für den öffentlichen Betrieb fehlen noch HTTPS (Reverse Proxy) und eine Begrenzung pro Besucher.
+Räume liegen nur im Speicher, ein Neustart beendet alle.
+
+## Öffentlich betreiben
+
+Hinter einem Reverse Proxy mit HTTPS (`deploy/nginx.conf`). `PROXY_IP` auf dessen Adresse setzen, sonst zählen alle Besucher als einer. `TEST_BOTS` weglassen. Dienst: `deploy/open-games.service`.
