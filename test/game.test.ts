@@ -400,3 +400,22 @@ test('Wörter: eindeutig, Hilfswort verrät das Wort nicht', async () => {
     assert.ok(clue && !word.includes(clue) && !clue.includes(word), word);
   }
 });
+
+test('Imposter: fair verteilt, selten zweimal hintereinander, Chancen bleiben geheim', () => {
+  const r = room(6);
+  const counts: Record<string, number> = {};
+  let repeats = 0;
+  let last: string[] = [];
+  for (let i = 0; i < 6000; i++) {
+    assert.equal(act(r, 'p0', { type: 'start', imposters: i % 2 ? 2 : 1 }), undefined);
+    const { imposters } = r.round!;
+    assert.equal(new Set(imposters).size, i % 2 ? 2 : 1);
+    for (const id of imposters) counts[id] = (counts[id] ?? 0) + 1;
+    if (imposters.some((id) => last.includes(id))) repeats++;
+    last = imposters;
+    act(r, 'p0', { type: 'imposterWins' });
+  }
+  for (const p of r.players) assert.ok(Math.abs(counts[p.id] - 1500) < 200, `${p.id}: ${counts[p.id]}`);
+  assert.ok(repeats > 0 && repeats < 1200, String(repeats)); // reiner Zufall: 2000
+  assert.ok(!JSON.stringify(view(r, 'p0')).includes('waits'));
+});

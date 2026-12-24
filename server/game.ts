@@ -46,7 +46,7 @@ type Round = {
   champion?: string;
 };
 type Settings = { game: GameId; category: string; imposters: number; hint: boolean; timer: boolean };
-export type Room = { players: Player[]; host?: string; phase: Phase; round?: Round; settings: Settings; used: Set<string>; testMode?: boolean };
+export type Room = { players: Player[]; host?: string; phase: Phase; round?: Round; settings: Settings; used: Set<string>; waits: Record<string, number>; testMode?: boolean };
 
 const WORDS = words as unknown as Record<string, [word: string, clue: string][]>;
 export const CATEGORIES = Object.keys(WORDS);
@@ -56,7 +56,7 @@ export const HOST_GRACE_MS = 30_000;
 export const QUIZ_MS = 20_000;
 
 export const newRoom = (testMode = false): Room => ({
-  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: true, timer: false }, used: new Set(), testMode,
+  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: true, timer: false }, used: new Set(), waits: {}, testMode,
 });
 const nextHost = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
 
@@ -70,6 +70,20 @@ const shuffle = <T>(list: T[]) => {
   const pool = [...list];
   return list.map(() => pool.splice(randomInt(pool.length), 1)[0]);
 };
+
+// Wer länger nicht Imposter war, ist wahrscheinlicher dran; null wird die Chance nie, sonst wäre der letzte Imposter sicher unschuldig.
+// waits steht am Raum und nicht am Spieler: Spielerdaten gehen an alle Handys.
+function pickImposters(room: Room, ids: string[], count: number) {
+  const chance = (id: string) => 1 + (room.waits[id] ?? 1);
+  const chosen: string[] = [];
+  while (chosen.length < count) {
+    const open = ids.filter((id) => !chosen.includes(id));
+    let ticket = randomInt(open.reduce((sum, id) => sum + chance(id), 0));
+    chosen.push(open.find((id) => (ticket -= chance(id)) < 0)!);
+  }
+  for (const id of ids) room.waits[id] = chosen.includes(id) ? 0 : chance(id);
+  return chosen;
+}
 
 // Keine Wiederholung im selben Raum, bis alles einmal dran war.
 function draw<T>(room: Room, list: T[]): T {
@@ -95,6 +109,7 @@ export function addPlayer(room: Room, id: string, rawName: unknown): string | un
 export function removePlayer(room: Room, id: string) {
   room.players = room.players.filter((p) => p.id !== id);
   checkHost(room);
+  delete room.waits[id];
   const r = room.round;
   if (!r) return;
   r.alive = r.alive.filter((x) => x !== id);
@@ -286,7 +301,7 @@ function start(room: Room, action: Extract<Action, { type: 'start' }>): string |
   };
   const r: Round = {
     id: randomInt(1e9), game, names, participants: ids, alive: [...ids],
-    imposters: game === 'dumbest' ? [] : shuffle(ids).slice(0, count),
+    imposters: game === 'dumbest' ? [] : pickImposters(room, ids, count),
     starter: pick(ids), votes: {}, ballots: [], answers: {}, note: '',
     category: '', word: '', clue: '', hint: room.settings.hint, question: '', fake: '',
     quiz: [], step: 0, turn: 0, score: {}, results: [],
