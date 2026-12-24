@@ -19,6 +19,7 @@ export function Game({ view, code, act, leave }: GameProps) {
   const host = view.host === me;
   return (
     <>
+      <section className={`screen phase-${phase}`}>
       {phase === 'lobby' && <Lobby view={view} code={code} act={act} />}
       {round && phase !== 'lobby' && <h2>{view.games[round.game]}</h2>}
       {round?.note && phase !== 'lobby' && <p className="note">{round.note}</p>}
@@ -87,7 +88,10 @@ export function Game({ view, code, act, leave }: GameProps) {
           {host ? <button onClick={() => act({ type: 'lobby' })}>Nächste Runde</button> : <p>Der Host startet die nächste Runde.</p>}
         </>
       )}
+      </section>
       {(phase === 'lobby' || phase === 'end') && <Leaderboard players={players} />}
+      <section className="players" aria-label="Spieler im Raum">
+        <h2>Spieler <span>{players.length}</span></h2>
       <ul>
         {players.map((p) => (
           <li key={p.id} className={p.out || !p.online ? 'dim' : ''}>
@@ -99,6 +103,7 @@ export function Game({ view, code, act, leave }: GameProps) {
           </li>
         ))}
       </ul>
+      </section>
       <button className="link" onClick={leave}>Raum verlassen</button>
     </>
   );
@@ -108,7 +113,7 @@ function Leaderboard({ players }: { players: View['players'] }) {
   if (!players.some((p) => p.points)) return null;
   return (
     <section className="leaderboard">
-      <h3>Punkte</h3>
+      <h2>Punkte</h2>
       <ol>
         {[...players]
           .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
@@ -133,11 +138,13 @@ function Question({ round, act }: { round: Round; act: Act }) {
       {!round.alive ? (
         <p>Du schaust zu.</p>
       ) : round.options ? (
-        round.options.map((o) => (
-          <button key={o} className={round.myAnswer === o ? '' : 'secondary'} aria-pressed={round.myAnswer === o} onClick={() => act({ type: 'answer', value: o })}>
-            {o}
-          </button>
-        ))
+        <div className="option-list">
+          {round.options.map((o) => (
+            <button key={o} className={round.myAnswer === o ? '' : 'secondary'} aria-pressed={round.myAnswer === o} onClick={() => act({ type: 'answer', value: o })}>
+              {o}
+            </button>
+          ))}
+        </div>
       ) : (
         <form
           onSubmit={(e) => {
@@ -164,11 +171,13 @@ function Answers({ round }: { round: Round }) {
           {round.fakeQuestion && <p>Die Imposter-Frage war: <b>{round.fakeQuestion}</b></p>}
         </>
       )}
-      {round.answers?.map((a) => (
-        <p key={a.name}>
-          {a.name}: <b>{a.answer}</b>
-        </p>
-      ))}
+      {round.answers && <div className="answer-list">
+        {round.answers.map((a) => (
+          <p key={a.name}>
+            <span>{a.name}</span><b>{a.answer}</b>
+          </p>
+        ))}
+      </div>}
       {round.results?.map((q) => (
         <section key={q.question} className="note">
           <p>{q.question}</p>
@@ -244,13 +253,15 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
 
   return (
     <>
-      <p>Raumcode</p>
-      <p className="code">{code}</p>
-      {qr && <img src={qr} width={220} height={220} alt={`QR-Code zum Beitreten in Raum ${code}`} />}
+      <div className="lobby-invite">
+        <p>Raumcode</p>
+        <p className="code">{code}</p>
+        {qr && <img className="qr" src={qr} width={220} height={220} alt={`QR-Code zum Beitreten in Raum ${code}`} />}
+      </div>
       {view.host !== view.me ? (
         <p>Warte, bis der Host startet.</p>
       ) : (
-        <>
+        <div className="lobby-settings">
           <label>
             Spiel
             <select value={game} onChange={(e) => setGame(e.target.value as GameId)}>
@@ -289,7 +300,7 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
             {count < 3 ? `Noch ${3 - count} Spieler nötig` : 'Runde starten'}
           </button>
           {view.testMode && <button className="secondary" onClick={() => act({ type: 'addBots' })}>3 Testspieler hinzufügen</button>}
-        </>
+        </div>
       )}
     </>
   );

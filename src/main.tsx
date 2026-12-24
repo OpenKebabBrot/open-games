@@ -67,7 +67,9 @@ function App() {
 
   return (
     <main>
-      <h1>open-games</h1>
+      <header className="app-header">
+        <h1>open-games</h1>
+      </header>
       {!online && <p className="note">Verbinde …</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {view ? <Game view={view} code={code} act={(a) => send('act', a)} leave={leave} /> : <Start send={send} />}
@@ -83,7 +85,7 @@ function Start({ send }: { send: (event: string, data: object) => void }) {
     send(event, data);
   };
   return (
-    <>
+    <section className="start-panel" aria-label="Spiel beitreten oder erstellen">
       <label>
         Dein Name
         <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
@@ -103,7 +105,7 @@ function Start({ send }: { send: (event: string, data: object) => void }) {
               <button className="secondary" disabled={!name.trim()} onClick={() => go('create', { name })}>
           Neuen Raum erstellen
         </button>
-    </>
+    </section>
   );
 }
 
