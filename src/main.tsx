@@ -23,15 +23,20 @@ function App() {
   const [error, setError] = useState('');
   const [online, setOnline] = useState(false);
 
+  function gone() {
+    localStorage.removeItem('og-session');
+    history.replaceState(null, '', location.pathname);
+    setView(null);
+    setError('Du bist nicht mehr in diesem Raum: Er wurde beendet oder du wurdest entfernt.');
+  }
+
   function send(event: string, data: object = {}) {
     // Nichts puffern: socket.io würde es vor dem Wiedereintritt in den Raum senden.
     if (!socket.connected) return setError('Keine Verbindung, versuch es gleich nochmal.');
     setError('');
     socket.emit(event, data, (reply: Reply) => {
-      if (reply.error === 'gone') {
-        localStorage.removeItem('og-session');
-        setView(null);
-      } else if (reply.error) setError(reply.error);
+      if (reply.error === 'gone') gone();
+      else if (reply.error) setError(reply.error);
       else if (reply.token) {
         localStorage.setItem('og-session', JSON.stringify({ code: reply.code, token: reply.token }));
         setCode(reply.code!);
@@ -50,9 +55,10 @@ function App() {
     socket.on('connect', connect);
     socket.on('disconnect', () => setOnline(false));
     socket.on('view', setView);
+    socket.on('gone', gone);
     if (socket.connected) connect();
     return () => {
-      socket.off('connect').off('disconnect').off('view');
+      socket.off('connect').off('disconnect').off('view').off('gone');
     };
   }, []);
 

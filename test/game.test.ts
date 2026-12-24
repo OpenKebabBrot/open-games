@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, addPlayer, newRoom, removePlayer, runBots, view, type Room } from '../server/game.ts';
+import { act, addPlayer, checkHost, HOST_GRACE_MS, newRoom, removePlayer, runBots, view, type Room } from '../server/game.ts';
 
 function room(n: number): Room {
   const r = newRoom();
@@ -273,4 +273,55 @@ test('Alle neutral: niemand fliegt; Offline-Spieler blockiert nicht', () => {
   assert.equal(view(r, 'p0').onlyOfflineMissing, true);
   act(r, 'p0', { type: 'closeVote' });
   assert.equal(r.phase, 'talk');
+});
+
+test('Host bleibt bei kurzer Pause, danach übernimmt der Nächste; Abgeben geht nur an Anwesende', () => {
+  const r = room(3);
+  Object.assign(r.players[0], { online: false, offlineSince: 1000 });
+  checkHost(r, 1000 + HOST_GRACE_MS - 1);
+  assert.equal(r.host, 'p0');
+  checkHost(r, 1000 + HOST_GRACE_MS);
+  assert.equal(r.host, 'p1');
+  assert.ok(act(r, 'p1', { type: 'makeHost', target: 'p0' }));
+  assert.ok(act(r, 'p2', { type: 'makeHost', target: 'p2' }));
+  assert.equal(act(r, 'p1', { type: 'makeHost', target: 'p2' }), undefined);
+  assert.equal(r.host, 'p2');
+  removePlayer(r, 'p2');
+  assert.equal(r.host, 'p1');
+});
+
+test('Entfernen: nur der Host, nicht sich selbst, Name wird frei', () => {
+  const r = room(4);
+  assert.ok(act(r, 'p1', { type: 'kick', target: 'p2' }));
+  assert.ok(act(r, 'p0', { type: 'kick', target: 'p0' }));
+  assert.equal(act(r, 'p0', { type: 'kick', target: 'p2' }), undefined);
+  assert.equal(addPlayer(r, 'neu', 'Name2'), undefined);
+});
+
+test('Auswahl bleibt für „Nochmal“ erhalten, Abbrechen gibt keine Punkte', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
+  act(r, 'p0', { type: 'lobby' });
+  assert.equal(r.phase, 'lobby');
+  assert.ok(r.players.every((p) => !p.points));
+  assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
+  act(r, 'p0', { type: 'start', ...r.settings });
+  act(r, 'p0', { type: 'imposterWins' });
+  assert.equal(act(r, 'p0', { type: 'start', ...r.settings }), undefined);
+  assert.equal(r.round!.category, 'Tiere');
+});
+
+test('Stimmen werden erst nach der Abstimmung aufgedeckt', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start' });
+  act(r, 'p0', { type: 'openVote' });
+  act(r, 'p0', { type: 'vote', target: 'p1' });
+  assert.deepEqual(view(r, 'p2').round!.ballots, []);
+  act(r, 'p1', { type: 'vote', target: 'p0' });
+  act(r, 'p2', { type: 'vote', target: '' });
+  assert.deepEqual(view(r, 'p2').round!.ballots, [
+    { name: 'Name0', target: 'Name1' }, { name: 'Name1', target: 'Name0' }, { name: 'Name2', target: '' },
+  ]);
+  act(r, 'p0', { type: 'openVote' });
+  assert.deepEqual(view(r, 'p2').round!.ballots, []);
 });

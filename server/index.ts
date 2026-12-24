@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
 import sirv from 'sirv';
-import { act, addPlayer, newRoom, removePlayer, runBots, view, type Room } from './game.ts';
+import { act, addPlayer, checkHost, HOST_GRACE_MS, newRoom, removePlayer, runBots, view, type Room } from './game.ts';
 
 const PORT = Number(process.env.PORT ?? 8796);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -31,7 +31,11 @@ async function publish(code: string) {
   runBots(entry.room);
   const sockets = await io.in(code).fetchSockets();
   const online = new Set(sockets.map((s) => s.data.id));
-  for (const p of entry.room.players) p.online = p.bot || online.has(p.id);
+  for (const p of entry.room.players) {
+    p.online = p.bot || online.has(p.id);
+    p.offlineSince = p.online ? undefined : (p.offlineSince ?? Date.now());
+  }
+  checkHost(entry.room);
   for (const s of sockets) s.emit('view', view(entry.room, s.data.id));
 }
 
@@ -49,6 +53,10 @@ async function leaveRoom(socket: Socket) {
   socket.data = {};
   await socket.leave(code);
   await publish(code);
+}
+
+function dropTokens(entry: Entry, id: string) {
+  for (const [token, pid] of entry.tokens) if (pid === id) entry.tokens.delete(token);
 }
 
 io.on('connection', (socket) => {
@@ -103,6 +111,15 @@ io.on('connection', (socket) => {
     if (!entry) return { error: 'Du bist in keinem Raum.' };
     const error = act(entry.room, id, action);
     if (error) return { error };
+    if (action.type === 'kick') {
+      dropTokens(entry, action.target);
+      for (const s of io.sockets.sockets.values())
+        if (s.data.code === code && s.data.id === action.target) {
+          s.data = {};
+          await s.leave(code);
+          s.emit('gone');
+        }
+    }
     await publish(code);
     return {};
   });
@@ -111,7 +128,7 @@ io.on('connection', (socket) => {
     const { code, id } = socket.data;
     const entry = rooms.get(code);
     if (!entry) return {};
-    for (const [token, pid] of entry.tokens) if (pid === id) entry.tokens.delete(token);
+    dropTokens(entry, id);
     removePlayer(entry.room, id);
     await leaveRoom(socket);
     if (entry.room.players.every((p) => p.bot)) rooms.delete(code);
@@ -119,7 +136,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    if (socket.data.code) void publish(socket.data.code);
+    const { code } = socket.data;
+    if (!code) return;
+    void publish(code);
+    // Danach nochmal, falls der Host bis dahin nicht zurück ist.
+    setTimeout(() => void publish(code), HOST_GRACE_MS + 100).unref();
   });
 });
 

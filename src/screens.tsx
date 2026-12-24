@@ -17,6 +17,7 @@ const VOTE_TITLE: Record<GameId, string> = {
 export function Game({ view, code, act, leave }: GameProps) {
   const { round, phase, players, me } = view;
   const host = view.host === me;
+  const [manage, setManage] = useState(false);
   return (
     <>
       <section className={`screen phase-${phase}`}>
@@ -90,8 +91,28 @@ export function Game({ view, code, act, leave }: GameProps) {
       {phase === 'end' && round && (
         <>
           <End round={round} />
-          {host ? <button onClick={() => act({ type: 'lobby' })}>Nächste Runde</button> : <p>Der Host startet die nächste Runde.</p>}
+          {host ? (
+            <>
+              <button onClick={() => act({ type: 'start', ...view.settings })}>Nochmal spielen</button>
+              <button className="secondary" onClick={() => act({ type: 'lobby' })}>Anderes Spiel</button>
+            </>
+          ) : (
+            <p>Der Host startet die nächste Runde.</p>
+          )}
         </>
+      )}
+      {round && round.ballots.length > 0 && (
+        <div className="answer-list">
+          <h3>So habt ihr gewählt</h3>
+          {round.ballots.map((b) => (
+            <p key={b.name}>
+              <span>{b.name}</span><b>{b.target || 'neutral'}</b>
+            </p>
+          ))}
+        </div>
+      )}
+      {host && phase !== 'lobby' && phase !== 'end' && (
+        <button className="link" onClick={() => confirm('Runde abbrechen? Niemand bekommt Punkte.') && act({ type: 'lobby' })}>Runde abbrechen</button>
       )}
       </section>
       {(phase === 'lobby' || phase === 'end') && <Leaderboard players={players} />}
@@ -105,9 +126,20 @@ export function Game({ view, code, act, leave }: GameProps) {
             {p.out && ' · raus'}
             {!p.online && ' · offline'}
             {p.done && ' ✓'}
+            {host && manage && p.id !== me && (
+              <div className="manage">
+                {p.online && !p.bot && (
+                  <button className="secondary" aria-label={`${p.name} zum Host machen`} onClick={() => confirm(`${p.name} zum Host machen?`) && act({ type: 'makeHost', target: p.id })}>Zum Host machen</button>
+                )}
+                <button className="secondary" aria-label={`${p.name} entfernen`} onClick={() => confirm(`${p.name} aus dem Raum entfernen?`) && act({ type: 'kick', target: p.id })}>Entfernen</button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
+      {host && players.length > 1 && (
+        <button className="link" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? 'Fertig' : 'Spieler verwalten'}</button>
+      )}
       </section>
       <button className="link" onClick={leave}>Raum verlassen</button>
     </>
@@ -245,10 +277,10 @@ function Card({ round }: { round: Round }) {
 }
 
 function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
-  const [game, setGame] = useState<GameId>('imposter');
-  const [category, setCategory] = useState('');
-  const [imposters, setImposters] = useState(1);
-  const [hint, setHint] = useState(false);
+  const [game, setGame] = useState<GameId>(view.settings.game);
+  const [category, setCategory] = useState(view.settings.category);
+  const [imposters, setImposters] = useState(view.settings.imposters);
+  const [hint, setHint] = useState(view.settings.hint);
   const [qr, setQr] = useState('');
   const count = view.players.filter((p) => p.online).length;
 

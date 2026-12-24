@@ -10,7 +10,7 @@ export const GAMES = {
   dumbest: 'Der Dümmste fliegt',
 } as const;
 export type GameId = keyof typeof GAMES;
-export type Player = { id: string; name: string; online: boolean; bot?: boolean; points?: number };
+export type Player = { id: string; name: string; online: boolean; bot?: boolean; points?: number; offlineSince?: number };
 export type Phase = 'lobby' | 'answer' | 'talk' | 'vote' | 'lastchance' | 'end';
 type Quiz = { text: string; options: string[]; solution: string };
 type Result = { question: string; solution: string; answers: { name: string; answer: string; correct: boolean }[] };
@@ -23,6 +23,7 @@ type Round = {
   imposters: string[];
   starter: string;
   votes: Record<string, string>;
+  ballots: { name: string; target: string }[]; // letzte Abstimmung zum Aufdecken, leeres Ziel = neutral
   answers: Record<string, string>;
   note: string;
   winner?: 'crew' | 'imposter';
@@ -42,15 +43,25 @@ type Round = {
   final?: { question: string; solution: number };
   champion?: string;
 };
-export type Room = { players: Player[]; phase: Phase; round?: Round; used: Set<string>; testMode?: boolean };
+type Settings = { game: GameId; category: string; imposters: number; hint: boolean };
+export type Room = { players: Player[]; host?: string; phase: Phase; round?: Round; settings: Settings; used: Set<string>; testMode?: boolean };
 
 const WORDS: Record<string, string[]> = words;
 export const CATEGORIES = Object.keys(WORDS);
 export const MAX_PLAYERS = 20;
 const QUESTIONS_PER_ROUND = 3;
+export const HOST_GRACE_MS = 30_000;
 
-export const newRoom = (testMode = false): Room => ({ players: [], phase: 'lobby', used: new Set(), testMode });
-export const hostId = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
+export const newRoom = (testMode = false): Room => ({
+  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: false }, used: new Set(), testMode,
+});
+const nextHost = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
+
+// Ein kurz gesperrtes Handy verliert die Host-Rolle nicht.
+export function checkHost(room: Room, now = Date.now()) {
+  const host = room.players.find((p) => p.id === room.host);
+  if (!host || (!host.online && now - (host.offlineSince ?? now) >= HOST_GRACE_MS)) room.host = nextHost(room);
+}
 const pick = <T>(list: T[]) => list[randomInt(list.length)];
 const shuffle = <T>(list: T[]) => {
   const pool = [...list];
@@ -75,10 +86,12 @@ export function addPlayer(room: Room, id: string, rawName: unknown): string | un
   if (room.players.length >= MAX_PLAYERS) return 'Der Raum ist voll.';
   if (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) return 'Der Name ist schon vergeben.';
   room.players.push({ id, name, online: true });
+  room.host ??= id;
 }
 
 export function removePlayer(room: Room, id: string) {
   room.players = room.players.filter((p) => p.id !== id);
+  checkHost(room);
   const r = room.round;
   if (!r) return;
   r.alive = r.alive.filter((x) => x !== id);
@@ -144,6 +157,7 @@ function nextQuizRound(room: Room) {
 
 function answersDone(room: Room) {
   const r = room.round!;
+  r.ballots = [];
   if (r.game !== 'dumbest') {
     room.phase = 'talk';
     return;
@@ -186,6 +200,7 @@ function tally(room: Room) {
   for (const target of Object.values(r.votes).filter(Boolean)) counts[target] = (counts[target] ?? 0) + 1;
   const max = Math.max(0, ...Object.values(counts));
   let top = Object.keys(counts).filter((id) => counts[id] === max);
+  r.ballots = Object.entries(r.votes).map(([id, target]) => ({ name: r.names[id], target: target && r.names[target] }));
   r.votes = {};
   room.phase = 'talk';
   if (r.game === 'dumbest' && top.length > 1) {
@@ -222,7 +237,7 @@ export type Action =
   | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean }
   | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' | 'imposterWins' }
   | { type: 'closeAnswers'; turn: number }
-  | { type: 'vote'; target: string }
+  | { type: 'vote' | 'kick' | 'makeHost'; target: string }
   | { type: 'answer'; value: string }
   | { type: 'judge'; correct: boolean };
 
@@ -244,16 +259,22 @@ function start(room: Room, action: Extract<Action, { type: 'start' }>): string |
   const game = typeof action.game === 'string' && Object.hasOwn(GAMES, action.game) ? action.game : 'imposter';
   const names = Object.fromEntries(room.players.map((p) => [p.id, p.name]));
   const count = game === 'imposter' && action.imposters === 2 && ids.length >= 6 ? 2 : 1;
+  room.settings = {
+    game,
+    category: CATEGORIES.includes(action.category ?? '') ? action.category! : '',
+    imposters: action.imposters === 2 ? 2 : 1,
+    hint: !!action.hint,
+  };
   const r: Round = {
     id: randomInt(1e9), game, names, participants: ids, alive: [...ids],
     imposters: game === 'dumbest' ? [] : shuffle(ids).slice(0, count),
-    starter: pick(ids), votes: {}, answers: {}, note: '',
-    category: '', word: '', hint: !!action.hint, question: '', fake: '',
+    starter: pick(ids), votes: {}, ballots: [], answers: {}, note: '',
+    category: '', word: '', hint: room.settings.hint, question: '', fake: '',
     quiz: [], step: 0, turn: 0, score: {}, results: [],
   };
   room.round = r;
   if (game === 'imposter') {
-    r.category = CATEGORIES.includes(action.category ?? '') ? action.category! : pick(CATEGORIES);
+    r.category = room.settings.category || pick(CATEGORIES);
     r.word = draw(room, WORDS[r.category]);
     room.phase = 'talk';
   } else if (game === 'dumbest') {
@@ -283,11 +304,11 @@ export function act(room: Room, playerId: string, action: Action): string | unde
     return;
   }
   if (action?.type === 'judge') {
-    if (room.phase !== 'lastchance' || playerId !== judgeId(room) && playerId !== hostId(room)) return 'Das darfst du gerade nicht.';
+    if (room.phase !== 'lastchance' || playerId !== judgeId(room) && playerId !== room.host) return 'Das darfst du gerade nicht.';
     end(room, action.correct === true ? 'imposter' : 'crew');
     return;
   }
-  if (playerId !== hostId(room)) return 'Das darf nur der Host.';
+  if (playerId !== room.host) return 'Das darf nur der Host.';
   switch (action?.type) {
     case 'start':
       return start(room, action);
@@ -303,6 +324,7 @@ export function act(room: Room, playerId: string, action: Action): string | unde
     case 'openVote':
       if (room.phase !== 'talk') return 'Gerade keine Abstimmung möglich.';
       r!.note = '';
+      r!.ballots = [];
       room.phase = 'vote';
       return;
     case 'closeVote':
@@ -321,6 +343,14 @@ export function act(room: Room, playerId: string, action: Action): string | unde
     case 'imposterWins':
       if (!r || r.game === 'dumbest' || !['talk', 'vote', 'lastchance'].includes(room.phase)) return 'Gerade nicht möglich.';
       end(room, 'imposter');
+      return;
+    case 'kick':
+      if (action.target === playerId || !room.players.some((p) => p.id === action.target)) return 'Diesen Spieler kannst du nicht entfernen.';
+      removePlayer(room, action.target);
+      return;
+    case 'makeHost':
+      if (!room.players.some((p) => p.id === action.target && p.online && !p.bot)) return 'Dieser Spieler kann gerade nicht Host sein.';
+      room.host = action.target;
       return;
     case 'lobby':
       room.phase = 'lobby';
@@ -356,7 +386,8 @@ export type View = ReturnType<typeof view>;
 export function view(room: Room, me: string) {
   return {
     me,
-    host: hostId(room),
+    host: room.host,
+    settings: room.settings,
     phase: room.phase,
     categories: CATEGORIES,
     onlyOfflineMissing: room.phase === 'vote' && waiting(room).every((p) => !p.online),
@@ -405,6 +436,7 @@ function roundView(room: Room, r: Round, me: string) {
     starter: r.names[r.starter],
     myVote: r.votes[me],
     note: r.note,
+    ballots: r.ballots,
     winner: r.winner,
   };
 }
