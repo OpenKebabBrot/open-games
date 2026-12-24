@@ -67,7 +67,8 @@ function App() {
     if (!confirm('Raum wirklich verlassen?')) return;
     setError('');
     // Erst nach der Antwort: vorher kann noch ein Stand des Raums unterwegs sein.
-    socket.emit('leave', {}, () => {
+    socket.emit('leave', {}, (reply: Reply) => {
+      if (reply.error) return setError(reply.error);
       localStorage.removeItem('og-session');
       history.replaceState(null, '', location.pathname);
       setView(null);

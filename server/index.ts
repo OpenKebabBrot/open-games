@@ -12,10 +12,14 @@ const MAX_ROOMS = 200;
 const TEST_MODE = process.env.TEST_BOTS === '1'; // nur für Testserver
 const IDLE_MS = 3 * 60 * 60 * 1000;
 const PROXY_IP = process.env.PROXY_IP; // Adresse des Reverse Proxy, nur ihm wird X-Real-IP geglaubt
-const MAX_SOCKETS = 60; // gleichzeitig je Besucher
+const MAX_CONNECTIONS = 60; // gleichzeitig je Besucher
+const MAX_TOTAL = 1000;
+const MAX_TABS = 3; // Verbindungen je Spieler
+const MAX_BACKLOG = 50; // ungelesene Nachrichten je Verbindung
 const creates = limiter(20, 60 * 60 * 1000);
 const wrongCodes = limiter(30, 10 * 60 * 1000);
 const events = limiter(60, 10_000); // je Verbindung
+const visitorEvents = limiter(600, 10_000);
 const open = new Map<string, number>();
 const TOO_FAST = { error: 'Zu viele Versuche, warte kurz.' };
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -24,8 +28,16 @@ type Entry = { room: Room; tokens: Map<string, string>; touched: number };
 const rooms = new Map<string, Entry>(); // shortcut: nur im Speicher, ein Neustart beendet alle Räume
 
 const serve = sirv(fileURLToPath(new URL('../dist', import.meta.url)), { single: true });
-const http = createServer((req, res) => serve(req, res));
-const io = new Server(http, { maxHttpBufferSize: 4096 });
+const http = createServer((req, res) => {
+  delete req.headers.range; // sirv stürzt bei unsinnigen Bereichen ab
+  serve(req, res);
+});
+const io = new Server(http, {
+  maxHttpBufferSize: 4096,
+  connectTimeout: 5000,
+  // Fremde Webseiten dürfen den Browser eines Besuchers nicht benutzen.
+  allowRequest: ({ headers: { origin, host } }, done) => done(null, !origin || (URL.canParse(origin) && new URL(origin).host === host)),
+});
 
 function newCode(): string {
   const code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
@@ -44,12 +56,19 @@ async function publish(code: string) {
     p.offlineSince = p.online ? undefined : (p.offlineSince ?? Date.now());
   }
   checkHost(entry.room);
-  for (const s of sockets) s.emit('view', view(entry.room, s.data.id));
+  for (const s of sockets) {
+    const conn = io.sockets.sockets.get(s.id)?.conn as unknown as { writeBuffer: unknown[]; close(discard: boolean): void } | undefined;
+    // Wer nichts mehr abholt, füllt sonst den Speicher.
+    if (conn && conn.writeBuffer.length > MAX_BACKLOG) conn.close(true);
+    else s.emit('view', view(entry.room, s.data.id));
+  }
 }
 
 async function enter(socket: Socket, code: string, id: string) {
   // ohne await, wenn frei: sonst rutscht ein Doppeltipp durch die Prüfung in create/join
   if (socket.data.code) await leaveRoom(socket);
+  const tabs = [...io.sockets.sockets.values()].filter((s) => s.data.code === code && s.data.id === id);
+  for (const s of tabs.slice(0, Math.max(0, tabs.length - MAX_TABS + 1))) s.disconnect(true);
   socket.data = { code, id };
   await socket.join(code);
   await publish(code);
@@ -74,23 +93,38 @@ async function evict(code: string, entry: Entry, id: string, except?: Socket) {
     }
 }
 
-io.on('connection', (socket) => {
-  const ip = visitor(socket.handshake.address, socket.handshake.headers['x-real-ip'], PROXY_IP);
+// Schon hier zählen: auch Verbindungen, die sich nie bei Socket.IO anmelden, kosten Speicher.
+io.engine.on('connection', (conn) => {
+  const ip = visitor(conn.remoteAddress, conn.request.headers['x-real-ip'], PROXY_IP);
   open.set(ip, (open.get(ip) ?? 0) + 1);
-  socket.on('disconnect', () => {
+  conn.once('close', () => {
     const left = open.get(ip)! - 1;
     if (left) open.set(ip, left);
     else open.delete(ip);
   });
-  if (open.get(ip)! > MAX_SOCKETS) return void socket.disconnect(true);
+  if (open.get(ip)! > MAX_CONNECTIONS || io.engine.clientsCount > MAX_TOTAL) conn.close(true);
+});
+
+// Ist alles voll, weicht der am längsten ungenutzte Raum ohne Verbindung.
+function makeSpace() {
+  if (rooms.size < MAX_ROOMS) return true;
+  let oldest: string | undefined;
+  for (const [code, entry] of rooms)
+    if (!io.sockets.adapter.rooms.has(code) && (!oldest || entry.touched < rooms.get(oldest)!.touched)) oldest = code;
+  return !!oldest && rooms.delete(oldest);
+}
+
+io.on('connection', (socket) => {
+  const ip = visitor(socket.handshake.address, socket.handshake.headers['x-real-ip'], PROXY_IP);
   // Alles vom Handy ist ungeprüft: Payload kann null oder Unsinn sein.
   const on = (event: string, handler: (data: any) => Promise<object> | object) =>
     socket.on(event, async (data: unknown, ack: unknown) => {
       // Ein Fehler bei einem Handy darf nicht alle Räume beenden.
       const result = await Promise.resolve()
         .then(() => {
-          if (events.full(socket.id)) return TOO_FAST;
+          if (events.full(socket.id) || visitorEvents.full(ip)) return TOO_FAST;
           events.hit(socket.id);
+          visitorEvents.hit(ip);
           return handler(data && typeof data === 'object' ? data : {});
         })
         .catch((e) => (console.error(event, e), { error: 'Das hat nicht geklappt.' }));
@@ -100,11 +134,11 @@ io.on('connection', (socket) => {
   on('create', async ({ name }) => {
     if (socket.data.code) return {};
     if (creates.full(ip)) return TOO_FAST;
-    if (rooms.size >= MAX_ROOMS) return { error: 'Zu viele offene Räume, versuch es später.' };
     const room = newRoom(TEST_MODE);
     const id = randomUUID();
     const error = addPlayer(room, id, name);
     if (error) return { error };
+    if (!makeSpace()) return { error: 'Zu viele offene Räume, versuch es später.' };
     creates.hit(ip);
     const code = newCode();
     const token = randomUUID();
@@ -170,9 +204,11 @@ io.on('connection', (socket) => {
 });
 
 setInterval(() => {
-  for (const l of [creates, wrongCodes, events]) l.sweep();
+  for (const l of [creates, wrongCodes, events, visitorEvents]) l.sweep();
   for (const [code, entry] of rooms)
     if (Date.now() - entry.touched > IDLE_MS && !io.sockets.adapter.rooms.has(code)) rooms.delete(code);
 }, 60_000).unref();
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(0)); // als PID 1 im Container sonst wirkungslos
 
 http.listen(PORT, HOST, () => console.log(`open-games auf http://${HOST}:${PORT}`));

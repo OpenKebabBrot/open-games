@@ -46,7 +46,8 @@ test('Entfernter Spieler fliegt raus, Host bleibt bei kurzem Abbruch Host', { ti
   await gone;
   assert.equal((await c.emitWithAck('resume', guest)).error, 'gone');
   assert.ok((await c.emitWithAck('act', { type: 'lobby' })).error);
-  assert.ok((await c.emitWithAck('join', { code: host.code, name: 'C' })).token);
+  const guestAgain = await c.emitWithAck('join', { code: host.code, name: 'C' });
+  assert.ok(guestAgain.token);
 
   const [tab1, tab2] = [connect(), connect()];
   const twice = await tab1.emitWithAck('join', { code: host.code, name: 'D' });
@@ -61,6 +62,19 @@ test('Entfernter Spieler fliegt raus, Host bleibt bei kurzem Abbruch Host', { ti
   const back = viewWhere(b, (v) => v.players[0].online);
   assert.deepEqual(await connect().emitWithAck('resume', host), host);
   assert.equal((await back).host, players[0].id);
+
+  // Unsinniger Range-Header und fremde Webseite.
+  for (const range of ['bytes=5-2', 'bytes=0-99999999999999999999'])
+    await fetch(`http://127.0.0.1:${port}/`, { headers: { range } });
+  const handshake = (origin: string) => fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`, { headers: { origin } });
+  assert.equal((await handshake('https://fremd.example')).status, 403);
+  assert.equal((await handshake(`http://127.0.0.1:${port}`)).status, 200);
+
+  // Höchstens drei Tabs je Spieler, der älteste weicht.
+  const extra = [connect(), connect(), connect(), connect()];
+  const closed = new Promise<void>((resolve) => extra[0].once('disconnect', () => resolve()));
+  for (const s of extra) assert.ok((await s.emitWithAck('resume', guestAgain)).token);
+  await closed;
 
   // Raumcodes lassen sich nicht durchprobieren, andere Räume bleiben nutzbar.
   const guesser = connect();

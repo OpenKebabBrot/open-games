@@ -1,0 +1,15 @@
+name: open-games
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports: ["192.168.178.62:8797:8797"] # nur Heimnetz, öffentlich erst über nginx
+    environment: { HOST: 0.0.0.0, PORT: 8797, PROXY_IP: 192.168.178.64 }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "3" } }
