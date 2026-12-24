@@ -112,7 +112,7 @@ export function Game({ view, code, act, leave }: GameProps) {
         </div>
       )}
       {host && phase !== 'lobby' && phase !== 'end' && (
-        <button className="link" onClick={() => confirm('Runde abbrechen? Niemand bekommt Punkte.') && act({ type: 'lobby' })}>Runde abbrechen</button>
+        <button className="link" onClick={() => confirm('Runde abbrechen? Niemand bekommt Punkte.') && act({ type: 'abort', round: round!.id })}>Runde abbrechen</button>
       )}
       </section>
       {(phase === 'lobby' || phase === 'end') && <Leaderboard players={players} />}
@@ -177,7 +177,7 @@ function Question({ round, act }: { round: Round; act: Act }) {
       ) : round.options ? (
         <div className="option-list">
           {round.options.map((o) => (
-            <button key={o} className={round.myAnswer === o ? '' : 'secondary'} aria-pressed={round.myAnswer === o} onClick={() => act({ type: 'answer', value: o })}>
+            <button key={o} className={round.myAnswer === o ? '' : 'secondary'} aria-pressed={round.myAnswer === o} onClick={() => act({ type: 'answer', value: o, turn: round.turn })}>
               {o}
             </button>
           ))}
@@ -186,7 +186,7 @@ function Question({ round, act }: { round: Round; act: Act }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            act({ type: 'answer', value });
+            act({ type: 'answer', value, turn: round.turn });
           }}
         >
           <input aria-label="Deine Antwort" value={value} maxLength={60} inputMode={round.game === 'liar' ? 'text' : 'decimal'} onChange={(e) => setValue(e.target.value)} />

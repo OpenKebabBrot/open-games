@@ -48,6 +48,13 @@ test('Entfernter Spieler fliegt raus, Host bleibt bei kurzem Abbruch Host', { ti
   assert.ok((await c.emitWithAck('act', { type: 'lobby' })).error);
   assert.ok((await c.emitWithAck('join', { code: host.code, name: 'C' })).token);
 
+  const [tab1, tab2] = [connect(), connect()];
+  const twice = await tab1.emitWithAck('join', { code: host.code, name: 'D' });
+  await tab2.emitWithAck('resume', twice);
+  const tabGone = new Promise<void>((resolve) => tab2.once('gone', resolve));
+  await tab1.emitWithAck('leave', {});
+  await tabGone;
+
   const offline = viewWhere(b, (v) => !v.players[0].online);
   a.close();
   assert.equal((await offline).host, players[0].id);

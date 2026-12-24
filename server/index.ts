@@ -55,8 +55,15 @@ async function leaveRoom(socket: Socket) {
   await publish(code);
 }
 
-function dropTokens(entry: Entry, id: string) {
+// Sitzung beenden, auch in weiteren Tabs desselben Spielers.
+async function evict(code: string, entry: Entry, id: string, except?: Socket) {
   for (const [token, pid] of entry.tokens) if (pid === id) entry.tokens.delete(token);
+  for (const s of io.sockets.sockets.values())
+    if (s !== except && s.data.code === code && s.data.id === id) {
+      s.data = {};
+      await s.leave(code);
+      s.emit('gone');
+    }
 }
 
 io.on('connection', (socket) => {
@@ -111,15 +118,7 @@ io.on('connection', (socket) => {
     if (!entry) return { error: 'Du bist in keinem Raum.' };
     const error = act(entry.room, id, action);
     if (error) return { error };
-    if (action.type === 'kick') {
-      dropTokens(entry, action.target);
-      for (const s of io.sockets.sockets.values())
-        if (s.data.code === code && s.data.id === action.target) {
-          s.data = {};
-          await s.leave(code);
-          s.emit('gone');
-        }
-    }
+    if (action.type === 'kick') await evict(code, entry, action.target);
     await publish(code);
     return {};
   });
@@ -128,8 +127,8 @@ io.on('connection', (socket) => {
     const { code, id } = socket.data;
     const entry = rooms.get(code);
     if (!entry) return {};
-    dropTokens(entry, id);
     removePlayer(entry.room, id);
+    await evict(code, entry, id, socket);
     await leaveRoom(socket);
     if (entry.room.players.every((p) => p.bot)) rooms.delete(code);
     return {};

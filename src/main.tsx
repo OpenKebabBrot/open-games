@@ -65,10 +65,13 @@ function App() {
   function leave() {
     if (!socket.connected) return setError('Keine Verbindung, versuch es gleich nochmal.');
     if (!confirm('Raum wirklich verlassen?')) return;
-    send('leave');
-    localStorage.removeItem('og-session');
-    history.replaceState(null, '', location.pathname);
-    setView(null);
+    setError('');
+    // Erst nach der Antwort: vorher kann noch ein Stand des Raums unterwegs sein.
+    socket.emit('leave', {}, () => {
+      localStorage.removeItem('og-session');
+      history.replaceState(null, '', location.pathname);
+      setView(null);
+    });
   }
 
   return (

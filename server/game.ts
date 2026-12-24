@@ -99,6 +99,8 @@ export function removePlayer(room: Room, id: string) {
   delete r.answers[id];
   if (r.starter === id && r.alive.length) r.starter = pick(r.alive);
   for (const [voter, target] of Object.entries(r.votes)) if (target === id) delete r.votes[voter];
+  // Ohne Imposter rät niemand mehr das Wort.
+  if (room.phase === 'lastchance' && !room.players.some((p) => r.imposters.includes(p.id))) return end(room, 'crew');
   if (room.phase !== 'answer' && room.phase !== 'talk' && room.phase !== 'vote') return;
   if (r.game === 'dumbest') {
     if (r.alive.length < 2) return crown(room, r.alive[0]);
@@ -238,7 +240,8 @@ export type Action =
   | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' | 'imposterWins' }
   | { type: 'closeAnswers'; turn: number }
   | { type: 'vote' | 'kick' | 'makeHost'; target: string }
-  | { type: 'answer'; value: string }
+  | { type: 'abort'; round: number }
+  | { type: 'answer'; value: string; turn?: number }
   | { type: 'judge'; correct: boolean };
 
 function parseAnswer(r: Round, value: unknown): string | undefined {
@@ -297,6 +300,7 @@ export function act(room: Room, playerId: string, action: Action): string | unde
   }
   if (action?.type === 'answer') {
     if (room.phase !== 'answer' || !r?.alive.includes(playerId)) return 'Du kannst gerade nicht antworten.';
+    if (action.turn !== undefined && action.turn !== r.turn) return; // Doppeltipp: galt der vorigen Frage
     const value = parseAnswer(r, action.value);
     if (value === undefined) return r.game === 'liar' ? 'Bitte schreib eine Antwort.' : 'Bitte gib eine Zahl ein.';
     r.answers[playerId] = value;
@@ -352,6 +356,12 @@ export function act(room: Room, playerId: string, action: Action): string | unde
       if (!room.players.some((p) => p.id === action.target && p.online && !p.bot)) return 'Dieser Spieler kann gerade nicht Host sein.';
       room.host = action.target;
       return;
+    case 'abort':
+      // Rückfrage zu spät bestätigt: das Ergebnis bleibt stehen.
+      if (room.phase === 'end' || r?.id !== action.round) return 'Die Runde ist schon vorbei.';
+      room.phase = 'lobby';
+      room.round = undefined;
+      return;
     case 'lobby':
       room.phase = 'lobby';
       room.round = undefined;
@@ -387,7 +397,8 @@ export function view(room: Room, me: string) {
   return {
     me,
     host: room.host,
-    settings: room.settings,
+    // Während der Runde würde die gewählte Kategorie dem Imposter helfen.
+    settings: room.phase === 'lobby' || room.phase === 'end' ? room.settings : { ...room.settings, category: '' },
     phase: room.phase,
     categories: CATEGORIES,
     onlyOfflineMissing: room.phase === 'vote' && waiting(room).every((p) => !p.online),

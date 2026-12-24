@@ -301,12 +301,15 @@ test('Entfernen: nur der Host, nicht sich selbst, Name wird frei', () => {
 test('Auswahl bleibt für „Nochmal“ erhalten, Abbrechen gibt keine Punkte', () => {
   const r = room(3);
   act(r, 'p0', { type: 'start', game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
-  act(r, 'p0', { type: 'lobby' });
+  assert.equal(view(r, 'p1').settings.category, '');
+  act(r, 'p0', { type: 'abort', round: r.round!.id });
   assert.equal(r.phase, 'lobby');
   assert.ok(r.players.every((p) => !p.points));
   assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
   act(r, 'p0', { type: 'start', ...r.settings });
   act(r, 'p0', { type: 'imposterWins' });
+  assert.ok(act(r, 'p0', { type: 'abort', round: r.round!.id }));
+  assert.equal(r.phase, 'end');
   assert.equal(act(r, 'p0', { type: 'start', ...r.settings }), undefined);
   assert.equal(r.round!.category, 'Tiere');
 });
@@ -324,4 +327,24 @@ test('Stimmen werden erst nach der Abstimmung aufgedeckt', () => {
   ]);
   act(r, 'p0', { type: 'openVote' });
   assert.deepEqual(view(r, 'p2').round!.ballots, []);
+});
+
+test('Imposter geht in der letzten Chance: Gruppe gewinnt', () => {
+  const r = room(4);
+  act(r, 'p0', { type: 'start' });
+  const [imp] = r.round!.imposters;
+  act(r, 'p0', { type: 'openVote' });
+  vote(r, imp);
+  removePlayer(r, imp);
+  assert.equal(r.phase, 'end');
+  assert.equal(r.round!.winner, 'crew');
+});
+
+test('Doppeltipp beantwortet nicht die nächste Frage', () => {
+  const r = room(3);
+  act(r, 'p0', { type: 'start', game: 'dumbest' });
+  const { turn } = r.round!;
+  act(r, 'p0', { type: 'closeAnswers', turn });
+  act(r, 'p1', { type: 'answer', value: r.round!.quiz[1].solution, turn });
+  assert.deepEqual(r.round!.answers, {});
 });
