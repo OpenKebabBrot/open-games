@@ -30,6 +30,7 @@ type Round = {
   // Imposter
   category: string;
   word: string;
+  clue: string; // Hilfswort für den Imposter
   hint: boolean;
   // Circa Imposter und Lügner
   question: string;
@@ -47,7 +48,7 @@ type Round = {
 type Settings = { game: GameId; category: string; imposters: number; hint: boolean; timer: boolean };
 export type Room = { players: Player[]; host?: string; phase: Phase; round?: Round; settings: Settings; used: Set<string>; testMode?: boolean };
 
-const WORDS: Record<string, string[]> = words;
+const WORDS = words as unknown as Record<string, [word: string, clue: string][]>;
 export const CATEGORIES = Object.keys(WORDS);
 export const MAX_PLAYERS = 20;
 const QUESTIONS_PER_ROUND = 3;
@@ -55,7 +56,7 @@ export const HOST_GRACE_MS = 30_000;
 export const QUIZ_MS = 20_000;
 
 export const newRoom = (testMode = false): Room => ({
-  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: false, timer: false }, used: new Set(), testMode,
+  players: [], phase: 'lobby', settings: { game: 'imposter', category: '', imposters: 1, hint: true, timer: false }, used: new Set(), testMode,
 });
 const nextHost = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
 
@@ -287,13 +288,13 @@ function start(room: Room, action: Extract<Action, { type: 'start' }>): string |
     id: randomInt(1e9), game, names, participants: ids, alive: [...ids],
     imposters: game === 'dumbest' ? [] : shuffle(ids).slice(0, count),
     starter: pick(ids), votes: {}, ballots: [], answers: {}, note: '',
-    category: '', word: '', hint: room.settings.hint, question: '', fake: '',
+    category: '', word: '', clue: '', hint: room.settings.hint, question: '', fake: '',
     quiz: [], step: 0, turn: 0, score: {}, results: [],
   };
   room.round = r;
   if (game === 'imposter') {
     r.category = room.settings.category || pick(CATEGORIES);
-    r.word = draw(room, WORDS[r.category]);
+    [r.word, r.clue] = draw(room, WORDS[r.category]);
     room.phase = 'talk';
   } else if (game === 'dumbest') {
     nextQuizRound(room);
@@ -446,7 +447,8 @@ function roundView(room: Room, r: Round, me: string) {
     alive: r.alive.includes(me),
     imposter,
     word: wordGame && (open || (playing && !imposter)) ? r.word : undefined,
-    category: wordGame && (open || (playing && (!imposter || r.hint))) ? r.category : undefined,
+    category: wordGame && (open || (playing && !imposter)) ? r.category : undefined,
+    clue: wordGame && r.hint && (open || imposter) ? r.clue : undefined,
     imposters: !askGame && !wordGame ? undefined : open || room.phase === 'lastchance' ? r.imposters.map((id) => r.names[id]) : undefined,
     judge: room.phase === 'lastchance' && judgeId(room) === me,
     question: !answering ? undefined : askGame ? (playing ? (r.imposters.includes(me) ? r.fake : r.question) : undefined) : (r.final?.question ?? quiz?.text),

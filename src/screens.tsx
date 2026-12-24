@@ -285,7 +285,7 @@ function End({ round }: { round: Round }) {
       </p>
       {round.word ? (
         <p>
-          Das Wort war <b>{round.word}</b> ({round.category}).
+          Das Wort war <b>{round.word}</b> ({round.category}).{round.clue && <> Das Hilfswort war <b>{round.clue}</b>.</>}
         </p>
       ) : (
         <>
@@ -306,6 +306,7 @@ function Card({ round }: { round: Round }) {
         <>
           <strong>{round.imposter ? 'Du bist der Imposter' : round.word}</strong>
           {round.category && <span>Kategorie: {round.category}</span>}
+          {round.clue && <span>Dein Hilfswort: <b>{round.clue}</b></span>}
           <small>Antippen zum Verdecken</small>
         </>
       )}
@@ -367,7 +368,7 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
               )}
               <label className="row">
                 <input type="checkbox" checked={hint} onChange={(e) => setHint(e.target.checked)} />
-                Imposter sieht die Kategorie
+                Imposter bekommt ein Hilfswort
               </label>
             </>
           )}

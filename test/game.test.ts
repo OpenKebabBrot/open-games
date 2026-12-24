@@ -302,18 +302,18 @@ test('Entfernen: nur der Host, nicht sich selbst, Name wird frei', () => {
 
 test('Auswahl bleibt für „Nochmal“ erhalten, Abbrechen gibt keine Punkte', () => {
   const r = room(3);
-  act(r, 'p0', { type: 'start', game: 'imposter', category: 'Tiere', imposters: 2, hint: true });
+  act(r, 'p0', { type: 'start', game: 'imposter', category: 'Orte', imposters: 2, hint: true });
   assert.equal(view(r, 'p1').settings.category, '');
   act(r, 'p0', { type: 'abort', round: r.round!.id });
   assert.equal(r.phase, 'lobby');
   assert.ok(r.players.every((p) => !p.points));
-  assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Tiere', imposters: 2, hint: true, timer: false });
+  assert.deepEqual(view(r, 'p0').settings, { game: 'imposter', category: 'Orte', imposters: 2, hint: true, timer: false });
   act(r, 'p0', { type: 'start', ...r.settings });
   act(r, 'p0', { type: 'imposterWins' });
   assert.ok(act(r, 'p0', { type: 'abort', round: r.round!.id }));
   assert.equal(r.phase, 'end');
   assert.equal(act(r, 'p0', { type: 'start', ...r.settings }), undefined);
-  assert.equal(r.round!.category, 'Tiere');
+  assert.equal(r.round!.category, 'Orte');
 });
 
 test('Stimmen werden erst nach der Abstimmung aufgedeckt', () => {
@@ -374,4 +374,29 @@ test('Timer: Quizfrage läuft ab, Finale und Spiel ohne Timer nicht', () => {
   act(off, 'p0', { type: 'start', game: 'dumbest' });
   checkClock(off, Infinity);
   assert.equal(off.round!.step, 0);
+});
+
+test('Hilfswort: nur der Imposter sieht es, abschaltbar, am Ende für alle', () => {
+  for (const hint of [true, false]) {
+    const r = room(4);
+    act(r, 'p0', { type: 'start', hint });
+    const { clue, word, imposters: [imp] } = r.round!;
+    addPlayer(r, 'late', 'Spät');
+    for (const p of r.players) assert.equal(view(r, p.id).round!.clue, hint && p.id === imp ? clue : undefined);
+    assert.ok(!JSON.stringify(view(r, imp)).includes(word));
+    assert.equal(view(r, imp).round!.category, undefined);
+    act(r, 'p0', { type: 'imposterWins' });
+    assert.equal(view(r, 'late').round!.clue, hint ? clue : undefined);
+  }
+});
+
+test('Wörter: eindeutig, Hilfswort verrät das Wort nicht', async () => {
+  const { default: w } = await import('../server/words.json', { with: { type: 'json' } });
+  const all = Object.values(w).flat();
+  assert.equal(new Set(all.map(([word]) => word)).size, all.length);
+  for (const pair of all) {
+    assert.equal(pair.length, 2);
+    const [word, clue] = pair.map((x) => x.toLowerCase());
+    assert.ok(clue && !word.includes(clue) && !clue.includes(word), word);
+  }
 });

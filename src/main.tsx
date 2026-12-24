@@ -78,7 +78,7 @@ function App() {
   return (
     <main>
       <header className="app-header">
-        <h1>open-games</h1>
+        <h1>Spiele</h1>
       </header>
       {!online && <p className="note">Verbinde …</p>}
       {error && <p className="error" role="alert">{error}</p>}

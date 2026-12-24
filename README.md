@@ -16,7 +16,7 @@ Entwickeln: `npm start` und in einem zweiten Terminal `npm run dev`. Prüfen: `n
 
 ## Eigene Wörter
 
-`server/words.json` (Imposter) und `server/questions.json` (übrige Spiele; bei `quiz` steht die richtige Antwort zuerst) bearbeiten, dann Server neu starten.
+`server/words.json` (Imposter: je Wort ein Hilfswort für den Imposter) und `server/questions.json` (übrige Spiele; bei `quiz` steht die richtige Antwort zuerst) bearbeiten, dann Server neu starten.
 
 ## Grenzen
 
