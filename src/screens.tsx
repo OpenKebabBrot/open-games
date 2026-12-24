@@ -14,6 +14,70 @@ const VOTE_TITLE: Record<GameId, string> = {
   dumbest: 'Wer ist der Dümmste?',
 };
 
+const RULES: Record<GameId, { goal: string; steps: string[]; win: string }> = {
+  imposter: {
+    goal: 'Alle kennen dasselbe geheime Wort, nur der Imposter nicht.',
+    steps: [
+      'Tippe auf deine Karte und schau sie dir heimlich an. Der Imposter sieht dort höchstens ein Hilfswort.',
+      'Reihum sagt jeder ein Wort, das zum geheimen Wort passt. Nicht zu eindeutig, sonst errät es der Imposter.',
+      'Redet darüber, wer sich verdächtig macht, und stimmt ab. Wer die meisten Stimmen hat, ist raus. Bei Gleichstand fliegt niemand.',
+      'War es kein Imposter, spielt der Rest weiter.',
+    ],
+    win: 'Sind alle Imposter erwischt, dürfen sie noch einmal das Wort raten: Richtig heißt, der Imposter gewinnt, falsch heißt, die Gruppe gewinnt. Der Imposter gewinnt auch, wenn nur noch gleich viele Unschuldige übrig sind.',
+  },
+  circa: {
+    goal: 'Alle beantworten eine Frage mit einer Zahl. Einer hat heimlich eine andere Frage und weiß es selbst nicht.',
+    steps: [
+      'Gib deine Zahl ein. Sag deine Frage nicht laut.',
+      'Wenn alle fertig sind, seht ihr die Antworten und die Frage der Gruppe. Passt sie nicht zu deiner, bist du der Imposter: Lass dir nichts anmerken.',
+      'Erklärt reihum eure Zahlen und stimmt ab, wer die andere Frage hatte.',
+    ],
+    win: 'Erwischt ihr den Imposter, gewinnt die Gruppe. Fliegt jemand anderes, gewinnt sofort der Imposter. Bei Gleichstand redet ihr weiter.',
+  },
+  liar: {
+    goal: 'Wie Circa Imposter, nur mit Worten statt Zahlen: Einer hat heimlich eine andere Frage und weiß es selbst nicht.',
+    steps: [
+      'Schreib eine kurze Antwort. Sag deine Frage nicht laut.',
+      'Wenn alle fertig sind, seht ihr die Antworten und die Frage der Gruppe. Passt sie nicht zu deiner, bist du der Lügner: Rede dich heraus.',
+      'Erklärt reihum eure Antworten und stimmt ab, wer lügt.',
+    ],
+    win: 'Erwischt ihr den Lügner, gewinnt die Gruppe. Fliegt jemand anderes, gewinnt sofort der Lügner. Bei Gleichstand redet ihr weiter.',
+  },
+  dumbest: {
+    goal: 'Ein Quiz, bei dem nach jeder Runde einer fliegt.',
+    steps: [
+      'Jeder beantwortet drei Fragen am eigenen Handy. Mit Timer habt ihr 20 Sekunden pro Frage.',
+      'Danach seht ihr, wer was geantwortet hat, und stimmt ab, wer sich am dümmsten angestellt hat.',
+      'Wer die meisten Stimmen hat, fliegt. Bei Gleichstand fliegt, wer weniger richtig hatte, sonst entscheidet das Los.',
+      'Das geht so weiter, bis nur noch zwei übrig sind.',
+    ],
+    win: 'Die letzten zwei bekommen dieselbe Schätzfrage. Wer näher dran ist, gewinnt.',
+  },
+};
+
+function Rules({ ids, names }: { ids: GameId[]; names: View['games'] }) {
+  return (
+    <section className="rules">
+      <h2>So geht’s</h2>
+      {ids.map((id) => (
+        <details key={id}>
+          <summary>{names[id]}</summary>
+          <p>{RULES[id].goal}</p>
+          <ol>
+            {RULES[id].steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <p>
+            <b>Wer gewinnt?</b> {RULES[id].win}
+          </p>
+          <p>Jeder Sieger bekommt einen Punkt. Wer sich bei einer Abstimmung nicht festlegen will, bleibt neutral.</p>
+        </details>
+      ))}
+    </section>
+  );
+}
+
 // Display bleibt an; beim Wechsel in eine andere App gibt der Browser die Sperre frei, deshalb neu anfordern.
 function useAwake(active: boolean) {
   useEffect(() => {
@@ -152,6 +216,7 @@ export function Game({ view, code, act, leave }: GameProps) {
       )}
       </section>
       {(phase === 'lobby' || phase === 'end') && <Leaderboard players={players} />}
+      <Rules ids={round && phase !== 'lobby' ? [round.game] : (Object.keys(view.games) as GameId[])} names={view.games} />
       <section className="players" aria-label="Spieler im Raum">
         <h2>Spieler <span>{players.length}</span></h2>
       <ul>

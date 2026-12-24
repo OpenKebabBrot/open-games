@@ -41,14 +41,14 @@ h2 { margin: 0 0 1rem; font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.
 h3 { margin: 0 0 0.75rem; font-size: 1.125rem; }
 p { margin: 0.75rem 0; text-wrap: pretty; }
 
-.start-panel, .screen, .leaderboard, .players {
+.start-panel, .screen, .leaderboard, .players, .rules {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
 }
 .start-panel, .screen { padding: 1.25rem; }
 .start-panel { box-shadow: 0 8px 24px #0003; }
-.screen + .leaderboard, .leaderboard + .players, .screen + .players { margin-top: 1rem; }
+.leaderboard, .players, .rules { margin-top: 1rem; }
 
 label { display: block; margin: 0 0 1.25rem; color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
 input:not([type=checkbox]), select {
@@ -124,9 +124,15 @@ main > button.link { margin-top: 0.25rem; }
 .card small { color: var(--muted); font-size: 0.875rem; font-weight: 500; }
 .card + h2 { margin-top: 1.5rem; }
 
-.leaderboard, .players { padding: 1.125rem 1.25rem; }
+.leaderboard, .players, .rules { padding: 1.125rem 1.25rem; }
 .leaderboard h2, .players h2 { margin-bottom: 0.5rem; }
 ul, ol { list-style: none; padding: 0; margin: 0; }
+.rules h2 { margin-bottom: 0.25rem; font-size: 1.125rem; }
+.rules details + details { border-top: 1px solid var(--border); }
+.rules summary { padding: 0.75rem 0; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.rules summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.rules ol { padding-left: 1.25rem; list-style: decimal; }
+.rules li { margin: 0.5rem 0; }
 .leaderboard li { display: flex; justify-content: space-between; gap: 1rem; min-width: 0; padding: 0.65rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .leaderboard li:last-child { border-bottom: 0; padding-bottom: 0; }
 .leaderboard li b { margin-left: auto; font-variant-numeric: tabular-nums; }
