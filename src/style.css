@@ -149,3 +149,4 @@ ul, ol { list-style: none; padding: 0; margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
 }
+.card { margin-bottom: 1.25rem; }
