@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, addPlayer, newRoom, removePlayer, view, type Room } from '../server/game.ts';
+import { act, addPlayer, newRoom, removePlayer, runBots, view, type Room } from '../server/game.ts';
 
 function room(n: number): Room {
   const r = newRoom();
@@ -192,4 +192,30 @@ test('Imposter darf sich nie selbst werten', () => {
   for (const p of r.players) p.online = p.id === imp;
   assert.ok(act(r, imp, { type: 'judge', correct: true }));
   assert.equal(r.phase, 'lastchance');
+});
+
+test('Alleine testen: jedes Spiel läuft mit Testspielern bis zum Ende', () => {
+  for (const game of ['imposter', 'circa', 'liar', 'dumbest'] as const)
+    for (let run = 0; run < 50; run++) {
+      const r = newRoom(true);
+      addPlayer(r, 'me', 'Ich');
+      act(r, 'me', { type: 'addBots' });
+      act(r, 'me', { type: 'start', game });
+      for (let i = 0; i < 100 && r.phase !== 'end'; i++) {
+        runBots(r);
+        const x = r.round!;
+        const alive = x.alive.includes('me');
+        if (r.phase === 'talk') assert.equal(act(r, 'me', { type: 'openVote' }), undefined);
+        else if (r.phase === 'vote' && alive) act(r, 'me', { type: 'vote', target: x.alive.find((id) => id !== 'me')! });
+        else if (r.phase === 'answer' && alive) act(r, 'me', { type: 'answer', value: x.quiz[x.step] && !x.final && game === 'dumbest' ? x.quiz[x.step].solution : '5' });
+        else if (r.phase === 'lastchance') assert.equal(act(r, 'me', { type: 'judge', correct: true }), undefined);
+      }
+      assert.equal(r.phase, 'end', game);
+    }
+});
+
+test('Ohne Testmodus keine Testspieler', () => {
+  const r = room(3);
+  assert.ok(act(r, 'p0', { type: 'addBots' }));
+  assert.equal(r.players.length, 3);
 });

@@ -3,11 +3,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
 import sirv from 'sirv';
-import { act, addPlayer, newRoom, removePlayer, view, type Room } from './game.ts';
+import { act, addPlayer, newRoom, removePlayer, runBots, view, type Room } from './game.ts';
 
 const PORT = Number(process.env.PORT ?? 8796);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const MAX_ROOMS = 200;
+const TEST_MODE = process.env.TEST_BOTS === '1'; // nur für Testserver
 const IDLE_MS = 3 * 60 * 60 * 1000;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -27,9 +28,10 @@ async function publish(code: string) {
   const entry = rooms.get(code);
   if (!entry) return;
   entry.touched = Date.now();
+  runBots(entry.room);
   const sockets = await io.in(code).fetchSockets();
   const online = new Set(sockets.map((s) => s.data.id));
-  for (const p of entry.room.players) p.online = online.has(p.id);
+  for (const p of entry.room.players) p.online = p.bot || online.has(p.id);
   for (const s of sockets) s.emit('view', view(entry.room, s.data.id));
 }
 
@@ -63,7 +65,7 @@ io.on('connection', (socket) => {
   on('create', async ({ name }) => {
     if (socket.data.code) return {};
     if (rooms.size >= MAX_ROOMS) return { error: 'Zu viele offene Räume, versuch es später.' };
-    const room = newRoom();
+    const room = newRoom(TEST_MODE);
     const id = randomUUID();
     const error = addPlayer(room, id, name);
     if (error) return { error };
@@ -112,7 +114,7 @@ io.on('connection', (socket) => {
     for (const [token, pid] of entry.tokens) if (pid === id) entry.tokens.delete(token);
     removePlayer(entry.room, id);
     await leaveRoom(socket);
-    if (!entry.room.players.length) rooms.delete(code);
+    if (entry.room.players.every((p) => p.bot)) rooms.delete(code);
     return {};
   });
 

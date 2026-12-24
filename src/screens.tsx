@@ -269,6 +269,7 @@ function Lobby({ view, code, act }: { view: View; code: string; act: Act }) {
           <button disabled={count < 3} onClick={() => act({ type: 'start', game, category, imposters, hint })}>
             {count < 3 ? `Noch ${3 - count} Spieler nötig` : 'Runde starten'}
           </button>
+          {view.testMode && <button className="secondary" onClick={() => act({ type: 'addBots' })}>3 Testspieler hinzufügen</button>}
         </>
       )}
     </>

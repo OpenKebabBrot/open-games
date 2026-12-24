@@ -10,7 +10,7 @@ export const GAMES = {
   dumbest: 'Der Dümmste fliegt',
 } as const;
 export type GameId = keyof typeof GAMES;
-export type Player = { id: string; name: string; online: boolean };
+export type Player = { id: string; name: string; online: boolean; bot?: boolean };
 export type Phase = 'lobby' | 'answer' | 'talk' | 'vote' | 'lastchance' | 'end';
 type Quiz = { text: string; options: string[]; solution: string };
 type Result = { question: string; solution: string; answers: { name: string; answer: string; correct: boolean }[] };
@@ -42,15 +42,15 @@ type Round = {
   final?: { question: string; solution: number };
   champion?: string;
 };
-export type Room = { players: Player[]; phase: Phase; round?: Round; used: Set<string> };
+export type Room = { players: Player[]; phase: Phase; round?: Round; used: Set<string>; testMode?: boolean };
 
 const WORDS: Record<string, string[]> = words;
 export const CATEGORIES = Object.keys(WORDS);
 export const MAX_PLAYERS = 20;
 const QUESTIONS_PER_ROUND = 3;
 
-export const newRoom = (): Room => ({ players: [], phase: 'lobby', used: new Set() });
-export const hostId = (room: Room) => (room.players.find((p) => p.online) ?? room.players[0])?.id;
+export const newRoom = (testMode = false): Room => ({ players: [], phase: 'lobby', used: new Set(), testMode });
+export const hostId = (room: Room) => (room.players.find((p) => p.online && !p.bot) ?? room.players.find((p) => !p.bot))?.id;
 const pick = <T>(list: T[]) => list[randomInt(list.length)];
 const shuffle = <T>(list: T[]) => {
   const pool = [...list];
@@ -204,12 +204,14 @@ function tally(room: Room) {
 }
 
 // Wer das geratene Wort bewertet: jemand, der es kennt.
-const judgeId = (room: Room) =>
-  room.players.find((p) => p.online && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id))?.id;
+const judgeId = (room: Room) => {
+  const crew = room.players.filter((p) => p.online && room.round!.participants.includes(p.id) && !room.round!.imposters.includes(p.id));
+  return crew.find((p) => !p.bot)?.id ?? (crew.some((p) => p.bot) ? hostId(room) : undefined);
+};
 
 export type Action =
   | { type: 'start'; game?: GameId; category?: string; imposters?: number; hint?: boolean }
-  | { type: 'openVote' | 'closeVote' | 'lobby' }
+  | { type: 'openVote' | 'closeVote' | 'lobby' | 'addBots' }
   | { type: 'closeAnswers'; turn: number }
   | { type: 'vote'; target: string }
   | { type: 'answer'; value: string }
@@ -279,6 +281,15 @@ export function act(room: Room, playerId: string, action: Action): string | unde
   switch (action?.type) {
     case 'start':
       return start(room, action);
+    case 'addBots': {
+      if (!room.testMode || room.phase !== 'lobby') return 'Testspieler gibt es gerade nicht.';
+      for (let n = 1, added = 0; added < 3 && room.players.length < MAX_PLAYERS; n++)
+        if (!addPlayer(room, `bot-${randomInt(1e9)}`, `Test ${n}`)) {
+          room.players.at(-1)!.bot = true;
+          added++;
+        }
+      return;
+    }
     case 'openVote':
       if (room.phase !== 'talk') return 'Gerade keine Abstimmung möglich.';
       r!.note = '';
@@ -304,6 +315,26 @@ export function act(room: Room, playerId: string, action: Action): string | unde
   }
 }
 
+const BOT_WORDS = ['Pizza', 'Keine Ahnung', 'Netflix', 'Italien', 'Schlafen', 'Ein Hund', 'Nudeln'];
+
+function botAnswer(r: Round) {
+  if (r.game === 'liar') return pick(BOT_WORDS);
+  if (r.final) return String(Math.round(r.final.solution * (0.5 + randomInt(101) / 100)));
+  return r.game === 'dumbest' ? pick(r.quiz[r.step].options) : String(1 + randomInt(12));
+}
+
+// Testspieler antworten und stimmen ab, bis wieder ein Mensch dran ist.
+export function runBots(room: Room) {
+  for (let i = 0; i < 100; i++) {
+    const r = room.round;
+    if (!r || (room.phase !== 'answer' && room.phase !== 'vote')) return;
+    const done = room.phase === 'vote' ? r.votes : r.answers;
+    const bot = room.players.find((p) => p.bot && r.alive.includes(p.id) && !(p.id in done));
+    if (!bot) return;
+    act(room, bot.id, room.phase === 'vote' ? { type: 'vote', target: pick(r.alive.filter((x) => x !== bot.id)) } : { type: 'answer', value: botAnswer(r) });
+  }
+}
+
 export type View = ReturnType<typeof view>;
 
 export function view(room: Room, me: string) {
@@ -312,6 +343,7 @@ export function view(room: Room, me: string) {
     host: hostId(room),
     phase: room.phase,
     categories: CATEGORIES,
+    testMode: !!room.testMode,
     games: GAMES,
     players: room.players.map((p) => ({
       ...p,
